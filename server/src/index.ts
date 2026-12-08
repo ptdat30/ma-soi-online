@@ -402,9 +402,14 @@ io.on('connection', (socket) => {
     ack?.(sess.engine.submitHunterShot(sess.playerId, payload.targetId));
   });
 
-  socket.on('action:skipDiscussion', () => {
+  socket.on('action:skipDiscussion', (ack?: (res: unknown) => void) => {
     const sess = roomManager.getSocketSession(socket.id);
-    sess?.engine.voteSkipDiscussion(sess.playerId);
+    if (!sess) {
+      if (typeof ack === 'function') ack({ ok: false, error: 'Chưa vào phòng.' });
+      return;
+    }
+    const res = sess.engine.voteSkipDiscussion(sess.playerId);
+    if (typeof ack === 'function') ack(res);
   });
 
   socket.on('action:dayVote', (payload: { targetId: string | 'SKIP' }, ack) => {

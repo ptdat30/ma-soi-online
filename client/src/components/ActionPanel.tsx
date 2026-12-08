@@ -50,6 +50,7 @@ interface ActionPanelProps {
   onSubmitDrunkPick: (idx: number) => Promise<{ ok: boolean }>;
   onSubmitHunterShot: (t: string | null) => Promise<{ ok: boolean }>;
   onVoteSkipDiscussion: () => void;
+  onVoteSkipPhase: () => void;
   onSubmitDayVote: (t: string | 'SKIP') => Promise<{ ok: boolean }>;
   onSubmitTrialVote: (v: 'HANG' | 'SAVE') => Promise<{ ok: boolean }>;
   onReturnToLobby: () => Promise<{ ok: boolean }>;
@@ -78,6 +79,7 @@ export function ActionPanel({
   onSubmitDrunkPick,
   onSubmitHunterShot,
   onVoteSkipDiscussion,
+  onVoteSkipPhase,
   onSubmitDayVote,
   onSubmitTrialVote,
   onReturnToLobby,
@@ -191,7 +193,9 @@ export function ActionPanel({
           className="mt-5 inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition-colors"
         >
           <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
-          {me?.hasActedThisPhase ? 'Đã sẵn sàng — Chờ mọi người...' : 'Đã Xem Bài & Sẵn Sàng'}
+          {me?.hasActedThisPhase
+            ? `Đã sẵn sàng (${gameState.roleRevealReadyCount}/${gameState.players.length}) — Chờ mọi người...`
+            : `Đã Xem Bài & Sẵn Sàng (${gameState.roleRevealReadyCount}/${gameState.players.length})`}
         </button>
       </div>
     );
@@ -1022,6 +1026,11 @@ export function ActionPanel({
 
   // DAY DISCUSSION
   if (gameState.phase === 'DAY_DISCUSSION') {
+    const skipCount = gameState.discussionSkip.votedPlayerIds.length;
+    const skipRequired = gameState.discussionSkip.requiredCount;
+    const skipEligible = gameState.discussionSkip.eligibleCount;
+    const hasVotedSkip = gameState.discussionSkip.votedPlayerIds.includes(playerId);
+
     return (
       <div className="rounded-2xl border border-amber-500/35 bg-amber-950/20 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -1036,18 +1045,22 @@ export function ActionPanel({
                 ? 'Thảo luận trực tiếp bên ngoài để tìm ra Ma Sói!'
                 : 'Dùng khung Chat Làng để tranh luận và vạch mặt Sói!'}
           </p>
+          <p className="mt-1 text-[11px] text-amber-300/90">
+            Cần đa số ({skipRequired}/{skipEligible} người sống) chọn mới chuyển sang bỏ phiếu
+            {skipCount > 0 ? ` • Hiện đã có ${skipCount}/${skipRequired} phiếu.` : '.'}
+          </p>
         </div>
 
         {me?.isAlive && (
           <button
             type="button"
-            disabled={me.hasActedThisPhase}
+            disabled={hasVotedSkip}
             onClick={onVoteSkipDiscussion}
-            className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+            className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
           >
-            {me.hasActedThisPhase
-              ? 'Đã sẵn sàng bỏ phiếu'
-              : 'Chuyển Sang Bỏ Phiếu'}
+            {hasVotedSkip
+              ? `Đã Chọn Chuyển (${skipCount}/${skipRequired})`
+              : `Chuyển Sang Bỏ Phiếu (${skipCount}/${skipRequired})`}
           </button>
         )}
       </div>
@@ -1200,6 +1213,25 @@ export function ActionPanel({
               className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
             >
               🎉 ĐÃ ĐOÁN ĐÚNG TỪ KHÓA!
+            </button>
+          </div>
+        )}
+
+        {me?.isAlive && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2">
+            <span className="text-[11px] text-slate-400">
+              Muốn kết thúc đoán từ sớm để bỏ phiếu tìm Sói? (Cần đa số{' '}
+              {gameState.phaseSkip.requiredCount}/{gameState.phaseSkip.eligibleCount})
+            </span>
+            <button
+              type="button"
+              disabled={gameState.phaseSkip.votedPlayerIds.includes(playerId)}
+              onClick={onVoteSkipPhase}
+              className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-60"
+            >
+              {gameState.phaseSkip.votedPlayerIds.includes(playerId)
+                ? `Đã Chọn Bỏ Phiếu (${gameState.phaseSkip.votedPlayerIds.length}/${gameState.phaseSkip.requiredCount})`
+                : `Chuyển Sang Bỏ Phiếu Sói (${gameState.phaseSkip.votedPlayerIds.length}/${gameState.phaseSkip.requiredCount})`}
             </button>
           </div>
         )}

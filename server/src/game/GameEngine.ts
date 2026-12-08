@@ -15,6 +15,7 @@ import {
   type GameStateSnapshot,
   type GameVariant,
   type NarrationEvent,
+  type PhaseSkipVoteStatus,
   type PlayMode,
   type PresetStyle,
   type PrivatePlayerState,
@@ -128,6 +129,7 @@ export class GameEngine {
   private nightActions: NightActions = this.createEmptyNightActions();
   private roleRevealReadyIds = new Set<string>();
   private discussionSkipVotes = new Set<string>();
+  private phaseSkipVotes = new Set<string>();
   private trialAccusedId: string | null = null;
   private hunterPendingPlayerId: string | null = null;
   private hunterReturnPhase: 'DAY_DISCUSSION' | 'NIGHT_START' | null = null;
@@ -726,6 +728,7 @@ export class GameEngine {
     this.ghostMessages = [];
     this.roleRevealReadyIds.clear();
     this.discussionSkipVotes.clear();
+    this.phaseSkipVotes.clear();
     this.trialAccusedId = null;
     this.hunterPendingPlayerId = null;
     this.hunterReturnPhase = null;
@@ -802,41 +805,118 @@ export class GameEngine {
     }
   }
 
-  public hostAdvancePhase(hostId: string): { ok: boolean; error?: string } {
-    const host = this.findPlayerById(hostId);
-    if (!host?.isHost) return { ok: false, error: 'Chỉ chủ phòng mới có quyền điều phối.' };
+  private getPhaseSkipEligiblePlayers(): InternalPlayer[] {
+    if (this.phase === 'LOBBY' || this.phase === 'GAME_OVER') return [];
+    if (this.phase === 'ROLE_REVEAL') return this.players;
+    return this.players.filter((p) => p.isAlive);
+  }
 
+  private getSkipStatus(
+    votes: Set<string>,
+    eligible: InternalPlayer[],
+  ): PhaseSkipVoteStatus {
+    const eligibleIds = new Set(eligible.map((p) => p.id));
+    const votedPlayerIds = Array.from(votes).filter((id) => eligibleIds.has(id));
+    const eligibleCount = eligible.length;
+    const requiredCount =
+      eligibleCount === 0 ? 0 : Math.floor(eligibleCount / 2) + 1;
+    return {
+      votedPlayerIds,
+      requiredCount,
+      eligibleCount,
+    };
+  }
+
+  public voteSkipPhase(playerId: string): {
+    ok: boolean;
+    advanced?: boolean;
+    votedCount?: number;
+    requiredCount?: number;
+    error?: string;
+  } {
+    if (this.phase === 'LOBBY' || this.phase === 'GAME_OVER') {
+      return { ok: false, error: 'Không thể qua lượt ở giai đoạn hiện tại.' };
+    }
+    if (this.phase === 'DAY_DISCUSSION') {
+      return this.voteSkipDiscussion(playerId);
+    }
+
+    const eligible = this.getPhaseSkipEligiblePlayers();
+    const voter = eligible.find((p) => p.id === playerId);
+    if (!voter) {
+      return { ok: false, error: 'Bạn không thể bỏ phiếu qua lượt lúc này.' };
+    }
+
+    this.phaseSkipVotes.add(playerId);
+    const status = this.getSkipStatus(this.phaseSkipVotes, eligible);
+
+    if (
+      status.requiredCount > 0 &&
+      status.votedPlayerIds.length >= status.requiredCount
+    ) {
+      const advanced = this.forceAdvanceCurrentPhase();
+      if (!advanced) {
+        return { ok: false, error: 'Không thể bỏ qua giai đoạn hiện tại.' };
+      }
+      return {
+        ok: true,
+        advanced: true,
+        votedCount: status.votedPlayerIds.length,
+        requiredCount: status.requiredCount,
+      };
+    }
+
+    this.emitUpdate();
+    return {
+      ok: true,
+      advanced: false,
+      votedCount: status.votedPlayerIds.length,
+      requiredCount: status.requiredCount,
+    };
+  }
+
+  public hostAdvancePhase(hostId: string): {
+    ok: boolean;
+    advanced?: boolean;
+    votedCount?: number;
+    requiredCount?: number;
+    error?: string;
+  } {
+    return this.voteSkipPhase(hostId);
+  }
+
+  private forceAdvanceCurrentPhase(): boolean {
     switch (this.phase) {
       case 'ROLE_REVEAL':
         this.proceedAfterRoleReveal();
-        return { ok: true };
+        return true;
       case 'DAWN_RESULT':
         this.proceedAfterDawn();
-        return { ok: true };
+        return true;
       case 'DAY_DISCUSSION':
         this.beginDayVote();
-        return { ok: true };
+        return true;
       case 'DAY_VOTE':
         this.resolveDayVote();
-        return { ok: true };
+        return true;
       case 'ONE_NIGHT_VOTE':
         this.resolveOneNightVote();
-        return { ok: true };
+        return true;
       case 'DAY_TRIAL':
         this.resolveDayTrial();
-        return { ok: true };
+        return true;
       case 'WEREWORDS_PLAY':
         this.beginWerewordsVote();
-        return { ok: true };
+        return true;
       case 'WEREWORDS_VOTE':
         this.resolveWerewordsVote();
-        return { ok: true };
+        return true;
       case 'WEREWORDS_WOLF_GUESS':
         this.finishGame(
           'VILLAGER',
           'Hết giờ chỉ điểm! Phe Dân Làng đã đoán đúng từ khóa và bảo vệ Tiên Tri.',
         );
-        return { ok: true };
+        return true;
       case 'NIGHT_CUPID':
       case 'NIGHT_BODYGUARD':
       case 'NIGHT_WOLF':
@@ -847,9 +927,9 @@ export class GameEngine {
       case 'NIGHT_SPELLCASTER':
       case 'NIGHT_DRUNK':
         this.advanceNightStep();
-        return { ok: true };
+        return true;
       default:
-        return { ok: false, error: 'Không thể bỏ qua giai đoạn hiện tại.' };
+        return false;
     }
   }
 
@@ -863,6 +943,9 @@ export class GameEngine {
     this.botChatSentRound = -1;
     this.winner = null;
     this.winReason = null;
+    this.roleRevealReadyIds.clear();
+    this.discussionSkipVotes.clear();
+    this.phaseSkipVotes.clear();
     this.trialAccusedId = null;
     this.hunterPendingPlayerId = null;
     this.hunterReturnPhase = null;
@@ -888,6 +971,7 @@ export class GameEngine {
   }
 
   private resetPlayerPhaseFlags(): void {
+    this.phaseSkipVotes.clear();
     this.players.forEach((p) => {
       p.hasActedThisPhase = false;
       p.votedTargetId = null;
@@ -1966,32 +2050,47 @@ export class GameEngine {
     this.emitUpdate();
   }
 
-  public voteSkipDiscussion(playerId: string): void {
-    if (this.phase !== 'DAY_DISCUSSION') return;
+  public voteSkipDiscussion(playerId: string): {
+    ok: boolean;
+    advanced?: boolean;
+    votedCount?: number;
+    requiredCount?: number;
+    error?: string;
+  } {
+    if (this.phase !== 'DAY_DISCUSSION') {
+      return { ok: false, error: 'Hiện không ở giai đoạn thảo luận.' };
+    }
     const p = this.findPlayerById(playerId);
-    if (!p?.isAlive) return;
+    if (!p?.isAlive) {
+      return { ok: false, error: 'Người đã chết không thể bỏ phiếu chuyển lượt.' };
+    }
 
     this.discussionSkipVotes.add(playerId);
     p.hasActedThisPhase = true;
-    const aliveCount = this.players.filter((pl) => pl.isAlive).length;
-    const aliveHumans = this.players.filter((pl) => pl.isAlive && !pl.isBot);
-    const allHumansSkipped =
-      aliveHumans.length > 0 && aliveHumans.every((h) => h.hasActedThisPhase);
 
-    if (allHumansSkipped) {
-      for (const bot of this.players) {
-        if (bot.isAlive && bot.isBot) {
-          this.discussionSkipVotes.add(bot.id);
-          bot.hasActedThisPhase = true;
-        }
-      }
-    }
+    const alive = this.players.filter((pl) => pl.isAlive);
+    const status = this.getSkipStatus(this.discussionSkipVotes, alive);
 
-    if (this.discussionSkipVotes.size > aliveCount / 2) {
+    if (
+      status.requiredCount > 0 &&
+      status.votedPlayerIds.length >= status.requiredCount
+    ) {
       this.beginDayVote();
-    } else {
-      this.emitUpdate();
+      return {
+        ok: true,
+        advanced: true,
+        votedCount: status.votedPlayerIds.length,
+        requiredCount: status.requiredCount,
+      };
     }
+
+    this.emitUpdate();
+    return {
+      ok: true,
+      advanced: false,
+      votedCount: status.votedPlayerIds.length,
+      requiredCount: status.requiredCount,
+    };
   }
 
   private beginDayVote(): void {
@@ -2526,6 +2625,8 @@ export class GameEngine {
   private finishGame(winner: Team, reason: string): void {
     this.clearTimer();
     this.phase = 'GAME_OVER';
+    this.phaseSkipVotes.clear();
+    this.discussionSkipVotes.clear();
     this.winner = winner;
     this.winReason = reason;
     this.players.forEach((p) => {
@@ -2932,11 +3033,14 @@ export class GameEngine {
           }
         }
 
-        // If no alive humans remain, auto-skip discussion so bots finish cleanly
+        // If no alive humans remain, let bots vote skip cleanly among themselves
         const aliveHumans = alive.filter((p) => !p.isBot);
         if (aliveHumans.length === 0) {
-          const firstBot = alive.find((p) => p.isBot && !p.hasActedThisPhase);
-          if (firstBot) this.voteSkipDiscussion(firstBot.id);
+          const botVoters = alive.filter((p) => p.isBot && !p.hasActedThisPhase);
+          for (const bot of botVoters) {
+            this.voteSkipDiscussion(bot.id);
+            if (this.phase !== 'DAY_DISCUSSION') return;
+          }
         }
         return;
       }
@@ -3163,6 +3267,19 @@ export class GameEngine {
       }));
     }
 
+    const alivePlayers = this.players.filter((p) => p.isAlive);
+    const discussionSkip = this.getSkipStatus(
+      this.discussionSkipVotes,
+      this.phase === 'DAY_DISCUSSION' ? alivePlayers : [],
+    );
+    const phaseSkip =
+      this.phase === 'DAY_DISCUSSION'
+        ? discussionSkip
+        : this.getSkipStatus(
+            this.phaseSkipVotes,
+            this.getPhaseSkipEligiblePlayers(),
+          );
+
     return {
       roomCode: this.roomCode,
       phase: this.phase,
@@ -3191,6 +3308,9 @@ export class GameEngine {
         (this.phase === 'WEREWORDS_WOLF_GUESS' || this.phase === 'GAME_OVER')
           ? this.werewordsWord
           : null,
+      discussionSkip,
+      phaseSkip,
+      roleRevealReadyCount: this.roleRevealReadyIds.size,
       publicMessages: this.publicMessages,
       wolfMessages: isViewerWolf || this.phase === 'GAME_OVER' ? this.wolfMessages : [],
       ghostMessages: isViewerDead || this.phase === 'GAME_OVER' ? this.ghostMessages : [],

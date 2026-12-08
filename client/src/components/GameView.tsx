@@ -62,6 +62,12 @@ export function GameView(props: GameViewProps) {
   const me = gameState.players.find((p) => p.id === playerId);
   const priv = gameState.privateState;
   const isHost = Boolean(me?.isHost);
+  const canVotePhaseSkip =
+    gameState.phase !== 'GAME_OVER' &&
+    gameState.phase !== 'LOBBY' &&
+    (gameState.phase === 'ROLE_REVEAL' || Boolean(me?.isAlive));
+  const phaseSkip = gameState.phaseSkip;
+  const hasVotedPhaseSkip = phaseSkip.votedPlayerIds.includes(playerId);
 
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [peekCard, setPeekCard] = useState(false);
@@ -237,15 +243,18 @@ export function GameView(props: GameViewProps) {
               <span className="hidden sm:inline">Luật</span>
             </button>
 
-            {isHost && gameState.phase !== 'GAME_OVER' && (
+            {canVotePhaseSkip && (
               <button
                 type="button"
+                disabled={hasVotedPhaseSkip}
                 onClick={() => void props.onHostAdvancePhase()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
-                title="Bỏ qua thời gian chờ / Chuyển lượt tiếp"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-60"
+                title={`Cần đa số (>50%: ${phaseSkip.requiredCount}/${phaseSkip.eligibleCount} người) đồng ý mới qua lượt`}
               >
                 <SkipForward className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Qua Lượt
+                {hasVotedPhaseSkip
+                  ? `Đã Bỏ Phiếu Qua (${phaseSkip.votedPlayerIds.length}/${phaseSkip.requiredCount})`
+                  : `Qua Lượt (${phaseSkip.votedPlayerIds.length}/${phaseSkip.requiredCount})`}
               </button>
             )}
 
@@ -492,6 +501,7 @@ export function GameView(props: GameViewProps) {
               onSubmitDrunkPick={props.onSubmitDrunkPick}
               onSubmitHunterShot={props.onSubmitHunterShot}
               onVoteSkipDiscussion={props.onVoteSkipDiscussion}
+              onVoteSkipPhase={() => void props.onHostAdvancePhase()}
               onSubmitDayVote={props.onSubmitDayVote}
               onSubmitTrialVote={props.onSubmitTrialVote}
               onReturnToLobby={props.onReturnToLobby}

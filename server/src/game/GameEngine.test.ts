@@ -50,6 +50,18 @@ function confirmAllRoles(engine: GameEngine, ids: string[]): void {
   }
 }
 
+function advancePhaseByMajority(engine: GameEngine, ids: string[]): void {
+  const startPhase = engine.getSnapshotForPlayer(ids[0]).phase;
+  for (const id of ids) {
+    const player = engine.findPlayerById(id);
+    if (startPhase !== 'ROLE_REVEAL' && !player?.isAlive) continue;
+    const res = engine.voteSkipPhase(id);
+    if (res.advanced || engine.getSnapshotForPlayer(ids[0]).phase !== startPhase) {
+      return;
+    }
+  }
+}
+
 test('Quick setup generates exact player count and balanced scores across 4..20 for all 6 styles', () => {
   for (const styleObj of PRESET_STYLES) {
     for (let count = 4; count <= 20; count += 1) {
@@ -127,7 +139,7 @@ test('Big Bad Wolf adjacent kill, Bodyguard save, Seer on Lycan, Spellcaster mut
   assert.equal(engine.findPlayerById(princeId)?.isAlive, true);
   assert.equal(engine.findPlayerById(adjacentId)?.isAlive, false);
 
-  engine.hostAdvancePhase(ids[0]);
+  advancePhaseByMajority(engine, ids);
   assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'DAY_DISCUSSION');
 
   // Muted Prince cannot chat in SILENT_CHAT mode
@@ -135,7 +147,7 @@ test('Big Bad Wolf adjacent kill, Bodyguard save, Seer on Lycan, Spellcaster mut
   assert.equal(chatMuted.ok, false);
 
   // Move to Day Vote and vote Prince onto the trial stand
-  engine.hostAdvancePhase(ids[0]);
+  advancePhaseByMajority(engine, ids);
   assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'DAY_VOTE');
   const aliveNow = ids.filter((id) => engine.findPlayerById(id)?.isAlive);
   for (const voterId of aliveNow) {
@@ -185,8 +197,8 @@ test('Cursed converts on wolf bite, Diseased blocks next night, Pacifist auto-sa
   assert.equal(engine.findPlayerById(cursedId)?.currentRole, 'WEREWOLF');
 
   // Day 1: Skip discussion, vote Villager[0] onto trial, test Pacifist auto-SAVE
-  engine.hostAdvancePhase(ids[0]);
-  engine.hostAdvancePhase(ids[0]);
+  advancePhaseByMajority(engine, ids);
+  advancePhaseByMajority(engine, ids);
   for (const id of ids) {
     engine.submitDayVote(id, villagers[0]);
   }
@@ -207,8 +219,8 @@ test('Cursed converts on wolf bite, Diseased blocks next night, Pacifist auto-sa
 
   assert.equal(engine.findPlayerById(diseasedId)?.isAlive, false);
   // Advance Dawn -> Day -> Night 3 -> Wolves must be blocked on Night 3!
-  engine.hostAdvancePhase(ids[0]);
-  engine.hostAdvancePhase(ids[0]);
+  advancePhaseByMajority(engine, ids);
+  advancePhaseByMajority(engine, ids);
   const aliveIds = ids.filter((id) => engine.findPlayerById(id)?.isAlive);
   for (const id of aliveIds) {
     engine.submitDayVote(id, 'SKIP');
@@ -252,8 +264,8 @@ test('Old Man dies on night (initialWolves + 1), Tough Guy dies 1 night after bi
   assert.equal(engine.findPlayerById(oldManId)?.isAlive, true);
 
   // Day 1 -> skip vote -> Night 2
-  engine.hostAdvancePhase(ids[0]);
-  engine.hostAdvancePhase(ids[0]);
+  advancePhaseByMajority(engine, ids);
+  advancePhaseByMajority(engine, ids);
   for (const id of ids) engine.submitDayVote(id, 'SKIP');
 
   // Night 2: Wolf bites Villager; at Dawn 2: Villager dies, Tough Guy dies (delayed), Old Man dies (night 2 = 1 + 1)
@@ -266,8 +278,8 @@ test('Old Man dies on night (initialWolves + 1), Tough Guy dies 1 night after bi
   assert.equal(engine.findPlayerById(oldManId)?.isAlive, false);
 
   // Day 2 -> skip vote -> Night 3 (with Seer, Drunk, Wolf alive: 1 wolf vs 2 villagers)
-  engine.hostAdvancePhase(ids[0]);
-  engine.hostAdvancePhase(ids[0]);
+  advancePhaseByMajority(engine, ids);
+  advancePhaseByMajority(engine, ids);
   for (const id of [wolfId, seerId, drunkId]) engine.submitDayVote(id, 'SKIP');
 
   // Night 3: Drunk should wake up after Wolf & Seer if game continues!
@@ -315,7 +327,7 @@ test('Cupid Lovers heartbreak chain & Hunter revenge shot', () => {
   assert.equal(engine.findPlayerById(hunterId)?.isAlive, false);
 
   // Advance Dawn -> enters HUNTER_SHOT
-  engine.hostAdvancePhase(ids[0]);
+  advancePhaseByMajority(engine, ids);
   assert.equal(engine.getSnapshotForPlayer(hunterId).phase, 'HUNTER_SHOT');
 
   // Hunter shoots Wolf -> Villagers win!
@@ -422,8 +434,8 @@ test('hideRoleWhenBittenByWolf hides role on wolf bite while still revealing on 
     assert.equal(seerPublic?.revealedRole, null);
 
     // Day 1: Skip discussion and lynch Villagers[0] -> role MUST be revealed!
-    engine.hostAdvancePhase(ids[0]);
-    engine.hostAdvancePhase(ids[0]);
+    advancePhaseByMajority(engine, ids);
+    advancePhaseByMajority(engine, ids);
     for (const id of [wolfId, ...villagers]) {
       engine.submitDayVote(id, villagers[0]);
     }
@@ -534,7 +546,8 @@ test('ONE_NIGHT mode: 4 players get 7 cards, night swaps work, and single vote r
     }
 
     if (engine.getSnapshotForPlayer(ids[0]).phase === 'DAY_DISCUSSION') {
-      assert.equal(engine.hostAdvancePhase(ids[0]).ok, true);
+      advancePhaseByMajority(engine, ids);
+      assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'ONE_NIGHT_VOTE');
     }
 
     const voteSnap = engine.getSnapshotForPlayer(ids[0]);
@@ -594,7 +607,7 @@ test('NERF_4P mode: Night 1 wolf cannot kill, Bodyguard no self-protect, Seer 1 
     }
 
     if (engine.getSnapshotForPlayer(ids[0]).phase === 'DAWN_RESULT') {
-      assert.equal(engine.hostAdvancePhase(ids[0]).ok, true);
+      advancePhaseByMajority(engine, ids);
     }
 
     // Day 1 starts with all 4 players alive
@@ -657,5 +670,94 @@ test('WEREWORDS mode: Mayor revealed, secret word gated, chat guess triggers Wol
     assert.equal(endSnap.werewordsSecretWordRevealed, secretWord);
   } finally {
     engine.dispose();
+  }
+});
+
+test('Majority (>50%) is strictly required for voteSkipDiscussion and hostAdvancePhase/voteSkipPhase, even with bots', () => {
+  const { engine, ids } = createJoinedEngine(['M1', 'M2', 'M3', 'M4'], {
+    WEREWOLF: 1,
+    VILLAGER: 3,
+  });
+  try {
+    confirmAllRoles(engine, ids);
+    const wolfId = getPlayersByRole(engine, ids).get('WEREWOLF')![0];
+    const targetId = ids.find((id) => id !== wolfId)!;
+    assert.equal(engine.submitWolfAction(wolfId, targetId, null, true).ok, true);
+    assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'DAWN_RESULT');
+
+    // Host alone clicking hostAdvancePhase in DAWN_RESULT must NOT skip!
+    const hostAdvance1 = engine.hostAdvancePhase(ids[0]);
+    assert.equal(hostAdvance1.ok, true);
+    assert.equal(hostAdvance1.advanced, false);
+    assert.equal(hostAdvance1.votedCount, 1);
+    assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'DAWN_RESULT');
+
+    // 2nd alive player voting (out of 3 alive -> majority is 2) advances DAWN_RESULT -> DAY_DISCUSSION
+    const aliveAfterNight = ids.filter((id) => engine.findPlayerById(id)?.isAlive);
+    assert.equal(aliveAfterNight.length, 3);
+    const secondVoter = aliveAfterNight.find((id) => id !== ids[0])!;
+    const hostAdvance2 = engine.voteSkipPhase(secondVoter);
+    assert.equal(hostAdvance2.ok, true);
+    assert.equal(hostAdvance2.advanced, true);
+    assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'DAY_DISCUSSION');
+
+    // In DAY_DISCUSSION with 3 alive: 1st vote stays in DAY_DISCUSSION (1/2)
+    const skip1 = engine.voteSkipDiscussion(aliveAfterNight[0]);
+    assert.equal(skip1.ok, true);
+    assert.equal(skip1.advanced, false);
+    assert.equal(skip1.votedCount, 1);
+    assert.equal(skip1.requiredCount, 2);
+    assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'DAY_DISCUSSION');
+
+    // 2nd vote reaches majority (2/2) -> DAY_VOTE
+    const skip2 = engine.voteSkipDiscussion(aliveAfterNight[1]);
+    assert.equal(skip2.ok, true);
+    assert.equal(skip2.advanced, true);
+    assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'DAY_VOTE');
+  } finally {
+    engine.dispose();
+  }
+
+  // Verify 1 human + 3 bots in ONE_NIGHT DAY_DISCUSSION does NOT instant-skip on 1 human click
+  const botEngine = new GameEngine('BOTSKIP', () => {});
+  try {
+    const host = botEngine.joinPlayer('SoloHuman', 'sock-h');
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+    assert.equal(botEngine.addBots(host.playerId, 3).ok, true);
+    assert.equal(botEngine.setGameVariant(host.playerId, 'ONE_NIGHT').ok, true);
+    assert.equal(botEngine.startGame(host.playerId).ok, true);
+    const snap0 = botEngine.getSnapshotForPlayer(host.playerId);
+    const allIds = snap0.players.map((p) => p.id);
+    // 1 human clicking hostAdvancePhase in ROLE_REVEAL must NOT skip (1/3)
+    const r1 = botEngine.hostAdvancePhase(host.playerId);
+    assert.equal(r1.advanced, false);
+    assert.equal(botEngine.getSnapshotForPlayer(host.playerId).phase, 'ROLE_REVEAL');
+
+    // Confirm majority in ROLE_REVEAL -> advances to NIGHT_WOLF (or first active night phase)
+    const r2 = botEngine.voteSkipPhase(allIds[1]);
+    assert.equal(r2.advanced, false);
+    const r3 = botEngine.voteSkipPhase(allIds[2]);
+    assert.equal(r3.advanced, true);
+
+    // Advance night steps by majority until DAY_DISCUSSION
+    let guard = 0;
+    while (
+      guard++ < 10 &&
+      botEngine.getSnapshotForPlayer(host.playerId).phase.startsWith('NIGHT_')
+    ) {
+      advancePhaseByMajority(botEngine, allIds);
+    }
+    assert.equal(botEngine.getSnapshotForPlayer(host.playerId).phase, 'DAY_DISCUSSION');
+
+    // Solo human clicking voteSkipDiscussion must NOT instant-skip with 3 bots (1/3)!
+    const botSkip1 = botEngine.voteSkipDiscussion(host.playerId);
+    assert.equal(botSkip1.ok, true);
+    assert.equal(botSkip1.advanced, false);
+    assert.equal(botSkip1.votedCount, 1);
+    assert.equal(botSkip1.requiredCount, 3);
+    assert.equal(botEngine.getSnapshotForPlayer(host.playerId).phase, 'DAY_DISCUSSION');
+  } finally {
+    botEngine.dispose();
   }
 });

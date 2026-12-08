@@ -192,6 +192,12 @@ export interface WerewordsTokenEvent {
   timestamp: number;
 }
 
+export interface PhaseSkipVoteStatus {
+  votedPlayerIds: string[];
+  requiredCount: number;
+  eligibleCount: number;
+}
+
 export interface GameStateSnapshot {
   roomCode: string;
   phase: GamePhase;
@@ -212,6 +218,9 @@ export interface GameStateSnapshot {
   werewordsCategory: string | null;
   werewordsTokens: WerewordsTokenEvent[];
   werewordsSecretWordRevealed: string | null;
+  discussionSkip: PhaseSkipVoteStatus;
+  phaseSkip: PhaseSkipVoteStatus;
+  roleRevealReadyCount: number;
   publicMessages: ChatMessage[];
   wolfMessages: ChatMessage[];
   ghostMessages: ChatMessage[];
