@@ -1,0 +1,73 @@
+export interface WerewordEntry {
+  word: string;
+  category: string;
+}
+
+export const WEREWORDS_DICTIONARY: WerewordEntry[] = [
+  { word: 'Bánh mì', category: 'Ẩm thực' },
+  { word: 'Phở bò', category: 'Ẩm thực' },
+  { word: 'Trà sữa', category: 'Ẩm thực' },
+  { word: 'Cà phê sữa đá', category: 'Ẩm thực' },
+  { word: 'Bún chả', category: 'Ẩm thực' },
+  { word: 'Bánh chưng', category: 'Ẩm thực' },
+  { word: 'Sầu riêng', category: 'Trái cây' },
+  { word: 'Dưa hấu', category: 'Trái cây' },
+  { word: 'Quả dừa', category: 'Trái cây' },
+  { word: 'Con mèo', category: 'Động vật' },
+  { word: 'Chim cánh cụt', category: 'Động vật' },
+  { word: 'Cá heo', category: 'Động vật' },
+  { word: 'Con voi', category: 'Động vật' },
+  { word: 'Khủng long', category: 'Động vật' },
+  { word: 'Con ong', category: 'Động vật' },
+  { word: 'Bạch tuộc', category: 'Động vật' },
+  { word: 'Xe đạp', category: 'Phương tiện' },
+  { word: 'Máy bay', category: 'Phương tiện' },
+  { word: 'Tàu hỏa', category: 'Phương tiện' },
+  { word: 'Tàu ngầm', category: 'Phương tiện' },
+  { word: 'Xe cứu thương', category: 'Phương tiện' },
+  { word: 'Cái ô', category: 'Đồ vật' },
+  { word: 'Đồng hồ', category: 'Đồ vật' },
+  { word: 'Kính râm', category: 'Đồ vật' },
+  { word: 'Bàn chải đánh răng', category: 'Đồ vật' },
+  { word: 'Cái gối', category: 'Đồ vật' },
+  { word: 'Tủ lạnh', category: 'Đồ vật' },
+  { word: 'Máy ảnh', category: 'Đồ vật' },
+  { word: 'Cây đàn guitar', category: 'Đồ vật' },
+  { word: 'Đèn pin', category: 'Đồ vật' },
+  { word: 'Quạt trần', category: 'Đồ vật' },
+  { word: 'Tai nghe', category: 'Đồ vật' },
+  { word: 'Áo dài', category: 'Trang phục' },
+  { word: 'Nón lá', category: 'Trang phục' },
+  { word: 'Mũ bảo hiểm', category: 'Trang phục' },
+  { word: 'Đôi dép tổ ong', category: 'Trang phục' },
+  { word: 'Bệnh viện', category: 'Địa điểm' },
+  { word: 'Trường học', category: 'Địa điểm' },
+  { word: 'Rạp chiếu phim', category: 'Địa điểm' },
+  { word: 'Bãi biển', category: 'Địa điểm' },
+  { word: 'Sân bay', category: 'Địa điểm' },
+  { word: 'Chợ đêm', category: 'Địa điểm' },
+  { word: 'Thư viện', category: 'Địa điểm' },
+  { word: 'Cầu vồng', category: 'Thiên nhiên' },
+  { word: 'Núi lửa', category: 'Thiên nhiên' },
+  { word: 'Mặt trăng', category: 'Thiên nhiên' },
+  { word: 'Thác nước', category: 'Thiên nhiên' },
+  { word: 'Sấm sét', category: 'Thiên nhiên' },
+  { word: 'Bác sĩ', category: 'Nghề nghiệp' },
+  { word: 'Phi hành gia', category: 'Nghề nghiệp' },
+  { word: 'Lính cứu hỏa', category: 'Nghề nghiệp' },
+  { word: 'Đầu bếp', category: 'Nghề nghiệp' },
+  { word: 'Thám tử', category: 'Nghề nghiệp' },
+  { word: 'Bóng đá', category: 'Thể thao' },
+  { word: 'Cầu lông', category: 'Thể thao' },
+  { word: 'Bơi lội', category: 'Thể thao' },
+  { word: 'Cờ vua', category: 'Giải trí' },
+  { word: 'Ma cà rồng', category: 'Huyền bí' },
+  { word: 'Người ngoài hành tinh', category: 'Huyền bí' },
+  { word: 'Phù thủy', category: 'Huyền bí' },
+];
+
+export function pickRandomWereword(): WerewordEntry {
+  return WEREWORDS_DICTIONARY[
+    Math.floor(Math.random() * WEREWORDS_DICTIONARY.length)
+  ];
+}

@@ -1,6 +1,7 @@
 import { X, Shield, Moon } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ROLE_LIST } from '../../../shared/src/roles';
+import { ROLES } from '../../../shared/src/roles';
+import { RoleArtwork } from './AtmosphereEffects';
 
 interface RoleGuideModalProps {
   isOpen: boolean;
@@ -26,7 +27,7 @@ export function RoleGuideModal({ isOpen, onClose }: RoleGuideModalProps) {
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-amber-200">
-                  Bộ 17 Nhân Vật Ma Sói
+                  Kho Nhân Vật Ma Sói (Truyền Thống • Một Đêm • Nerf • Đoán Từ)
                 </h2>
                 <p className="text-xs text-slate-400">
                   Điểm cân bằng được giữ nguyên theo lá bài của bạn (âm = lợi Sói, dương = lợi Dân).
@@ -42,7 +43,7 @@ export function RoleGuideModal({ isOpen, onClose }: RoleGuideModalProps) {
             </div>
 
             <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 sm:grid-cols-2 lg:grid-cols-3">
-              {ROLE_LIST.map((role) => {
+              {Object.values(ROLES).map((role) => {
                 const isWolf = role.team === 'WEREWOLF';
                 return (
                   <div
@@ -53,11 +54,11 @@ export function RoleGuideModal({ isOpen, onClose }: RoleGuideModalProps) {
                         : 'border-slate-800 bg-slate-950/60'
                     }`}
                   >
-                    <img
-                      src={`/cards/${role.imageFile}`}
-                      alt={role.nameVi}
-                      className="h-28 w-20 shrink-0 rounded-lg object-cover border border-slate-700/70 shadow-md"
-                      loading="lazy"
+                    <RoleArtwork
+                      imageFile={role.imageFile}
+                      roleId={role.id}
+                      nameVi={role.nameVi}
+                      className="h-28 w-20 shrink-0 shadow-md"
                     />
                     <div className="flex min-w-0 flex-1 flex-col justify-between">
                       <div>

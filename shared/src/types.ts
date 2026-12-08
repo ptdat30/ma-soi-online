@@ -1,7 +1,9 @@
 /**
  * Shared TypeScript interfaces and enums for Ma Sói (Werewolf) Multiplayer.
- * All 17 characters map directly to the user's THEKAS deck in NhanVat/.
+ * Supports 4 variants: CLASSIC (17 THEKAS cards), ONE_NIGHT, NERF_4P, and WEREWORDS.
  */
+
+export type GameVariant = 'CLASSIC' | 'ONE_NIGHT' | 'NERF_4P' | 'WEREWORDS';
 
 export type RoleId =
   | 'WEREWOLF'
@@ -20,9 +22,13 @@ export type RoleId =
   | 'PACIFIST'
   | 'PRINCE'
   | 'SPELLCASTER'
-  | 'TOUGH_GUY';
+  | 'TOUGH_GUY'
+  | 'ROBBER'
+  | 'TROUBLEMAKER'
+  | 'TANNER'
+  | 'MAYOR';
 
-export type Team = 'VILLAGER' | 'WEREWOLF' | 'LOVERS';
+export type Team = 'VILLAGER' | 'WEREWOLF' | 'LOVERS' | 'TANNER';
 
 export type PlayMode = 'SILENT_CHAT' | 'IRL_VOICE';
 
@@ -42,6 +48,8 @@ export type GamePhase =
   | 'NIGHT_WOLF'
   | 'NIGHT_WITCH'
   | 'NIGHT_SEER'
+  | 'NIGHT_ROBBER'
+  | 'NIGHT_TROUBLEMAKER'
   | 'NIGHT_SPELLCASTER'
   | 'NIGHT_DRUNK'
   | 'DAWN_RESULT'
@@ -49,24 +57,30 @@ export type GamePhase =
   | 'DAY_DISCUSSION'
   | 'DAY_VOTE'
   | 'DAY_TRIAL'
+  | 'ONE_NIGHT_VOTE'
+  | 'WEREWORDS_PLAY'
+  | 'WEREWORDS_WOLF_GUESS'
+  | 'WEREWORDS_VOTE'
   | 'GAME_OVER';
 
 export interface RoleDefinition {
   id: RoleId;
   nameVi: string;
   nameEn: string;
-  imageFile: string;
-  team: 'VILLAGER' | 'WEREWOLF';
+  imageFile: string | null;
+  team: 'VILLAGER' | 'WEREWOLF' | 'TANNER';
   powerScore: number;
   maxCount: number;
   descriptionVi: string;
   nightOrder: number | null;
   wakeSummaryVi: string;
+  variants: GameVariant[];
 }
 
 export type RoleConfigMap = Partial<Record<RoleId, number>>;
 
 export interface GameSettings {
+  gameVariant: GameVariant;
   playMode: PlayMode;
   roleConfig: RoleConfigMap;
   discussionSeconds: number;
@@ -128,6 +142,10 @@ export interface PrivatePlayerState {
   drunkOptionsCount: number;
   isCursedConverted: boolean;
   toughGuyBittenNight: number | null;
+  nerfSeerUsesLeft: number;
+  nerfBodyguardSavesLeft: number;
+  oneNightActionInfo: string | null;
+  werewordsSecretWord: string | null;
 }
 
 export interface ChatMessage {
@@ -164,6 +182,16 @@ export interface EndGamePlayerReveal {
   isLover: boolean;
 }
 
+export type WerewordsTokenType = 'YES' | 'NO' | 'MAYBE' | 'SO_CLOSE' | 'WRONG';
+
+export interface WerewordsTokenEvent {
+  id: string;
+  type: WerewordsTokenType;
+  label: string;
+  questionNote?: string;
+  timestamp: number;
+}
+
 export interface GameStateSnapshot {
   roomCode: string;
   phase: GamePhase;
@@ -180,6 +208,10 @@ export interface GameStateSnapshot {
   winner: Team | null;
   winReason: string | null;
   endGameReveals: EndGamePlayerReveal[] | null;
+  oneNightCenterCards: RoleId[] | null;
+  werewordsCategory: string | null;
+  werewordsTokens: WerewordsTokenEvent[];
+  werewordsSecretWordRevealed: string | null;
   publicMessages: ChatMessage[];
   wolfMessages: ChatMessage[];
   ghostMessages: ChatMessage[];

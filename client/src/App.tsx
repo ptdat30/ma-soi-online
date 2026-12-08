@@ -17,6 +17,7 @@ export function App() {
     updateSettings,
     applyPreset,
     setPlayMode,
+    setGameVariant,
     reorderSeats,
     shuffleSeats,
     kickPlayer,
@@ -32,6 +33,15 @@ export function App() {
     submitWitch,
     submitSeer,
     finishSeerEarly,
+    confirmOneNightWolf,
+    submitOneNightWolfPeek,
+    submitOneNightSeerCenter,
+    skipNerfSeer,
+    submitRobber,
+    submitTroublemaker,
+    submitWerewordsToken,
+    submitWerewordsGuessed,
+    submitWerewordsWolfGuess,
     submitSpellcaster,
     submitDrunkPick,
     submitHunterShot,
@@ -61,6 +71,7 @@ export function App() {
           onUpdateSettings={updateSettings}
           onApplyPreset={applyPreset}
           onSetPlayMode={setPlayMode}
+          onSetGameVariant={setGameVariant}
           onReorderSeats={reorderSeats}
           onShuffleSeats={shuffleSeats}
           onKickPlayer={kickPlayer}
@@ -84,6 +95,15 @@ export function App() {
           onSubmitWitch={submitWitch}
           onSubmitSeer={submitSeer}
           onFinishSeerEarly={finishSeerEarly}
+          onConfirmOneNightWolf={confirmOneNightWolf}
+          onSubmitOneNightWolfPeek={submitOneNightWolfPeek}
+          onSubmitOneNightSeerCenter={submitOneNightSeerCenter}
+          onSkipNerfSeer={skipNerfSeer}
+          onSubmitRobber={submitRobber}
+          onSubmitTroublemaker={submitTroublemaker}
+          onSubmitWerewordsToken={submitWerewordsToken}
+          onSubmitWerewordsGuessed={submitWerewordsGuessed}
+          onSubmitWerewordsWolfGuess={submitWerewordsWolfGuess}
           onSubmitSpellcaster={submitSpellcaster}
           onSubmitDrunkPick={submitDrunkPick}
           onSubmitHunterShot={submitHunterShot}

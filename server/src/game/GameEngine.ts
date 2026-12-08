@@ -6,11 +6,14 @@ import {
   countConfiguredWolves,
   countTotalConfiguredPlayers,
   generateQuickSetup,
+  generateVariantDefaultDeck,
+  pickRandomWereword,
   type ChatMessage,
   type EndGamePlayerReveal,
   type GamePhase,
   type GameSettings,
   type GameStateSnapshot,
+  type GameVariant,
   type NarrationEvent,
   type PlayMode,
   type PresetStyle,
@@ -18,6 +21,8 @@ import {
   type RoleConfigMap,
   type RoleId,
   type Team,
+  type WerewordsTokenEvent,
+  type WerewordsTokenType,
 } from '@masoi/shared';
 
 interface InternalPlayer {
@@ -53,6 +58,9 @@ interface InternalPlayer {
   isCursedConverted: boolean;
   toughGuyBittenNight: number | null;
   hunterFired: boolean;
+  nerfSeerUsesLeft: number;
+  nerfBodyguardSavesLeft: number;
+  oneNightActionInfo: string | null;
 }
 
 interface NightActions {
@@ -69,6 +77,7 @@ interface NightActions {
 }
 
 const DEFAULT_SETTINGS: GameSettings = {
+  gameVariant: 'CLASSIC',
   playMode: 'SILENT_CHAT',
   roleConfig: generateQuickSetup(7, 'BALANCED').roleConfig,
   discussionSeconds: 120,
@@ -111,6 +120,10 @@ export class GameEngine {
   private wolvesBlockedNextNight = false;
   private drunkPool: RoleId[] = [];
   private drunkUsed = false;
+  private oneNightCenterCards: RoleId[] = [];
+  private werewordsWord: string | null = null;
+  private werewordsCategory: string | null = null;
+  private werewordsTokens: WerewordsTokenEvent[] = [];
 
   private nightActions: NightActions = this.createEmptyNightActions();
   private roleRevealReadyIds = new Set<string>();
@@ -264,13 +277,17 @@ export class GameEngine {
       isCursedConverted: false,
       toughGuyBittenNight: null,
       hunterFired: false,
+      nerfSeerUsesLeft: 1,
+      nerfBodyguardSavesLeft: 1,
+      oneNightActionInfo: null,
     });
 
-    if (this.players.length >= 4) {
-      this.settings.roleConfig = generateQuickSetup(
+    const minAutoCount = this.settings.gameVariant === 'ONE_NIGHT' ? 3 : 4;
+    if (this.players.length >= minAutoCount) {
+      this.settings.roleConfig = generateVariantDefaultDeck(
         this.players.length,
-        'BALANCED',
-      ).roleConfig;
+        this.settings.gameVariant,
+      );
     }
 
     this.addNarration(`${trimmedName} đã vào làng.`, 'INFO');
@@ -360,11 +377,12 @@ export class GameEngine {
       added += 1;
     }
 
-    if (this.players.length >= 4) {
-      this.settings.roleConfig = generateQuickSetup(
+    const minAutoCount = this.settings.gameVariant === 'ONE_NIGHT' ? 3 : 4;
+    if (this.players.length >= minAutoCount) {
+      this.settings.roleConfig = generateVariantDefaultDeck(
         this.players.length,
-        'BALANCED',
-      ).roleConfig;
+        this.settings.gameVariant,
+      );
     }
 
     this.addNarration(`Chủ phòng đã thêm ${added} Bot vào bàn để test game.`, 'INFO');
@@ -384,11 +402,12 @@ export class GameEngine {
     this.players = this.players.filter((p) => !p.isBot);
     this.reindexSeats();
     if (this.players.length !== before) {
-      if (this.players.length >= 4) {
-        this.settings.roleConfig = generateQuickSetup(
+      const minAutoCount = this.settings.gameVariant === 'ONE_NIGHT' ? 3 : 4;
+      if (this.players.length >= minAutoCount) {
+        this.settings.roleConfig = generateVariantDefaultDeck(
           this.players.length,
-          'BALANCED',
-        ).roleConfig;
+          this.settings.gameVariant,
+        );
       }
       this.addNarration('Đã xóa toàn bộ Bot khỏi phòng chờ.', 'INFO');
       this.emitUpdate();
@@ -425,6 +444,9 @@ export class GameEngine {
       isCursedConverted: false,
       toughGuyBittenNight: null,
       hunterFired: false,
+      nerfSeerUsesLeft: 1,
+      nerfBodyguardSavesLeft: 1,
+      oneNightActionInfo: null,
     });
   }
 
@@ -519,6 +541,7 @@ export class GameEngine {
       this.settings.roleConfig = cleaned;
     }
 
+    if (partial.gameVariant) this.settings.gameVariant = partial.gameVariant;
     if (partial.playMode) this.settings.playMode = partial.playMode;
     if (typeof partial.discussionSeconds === 'number') {
       this.settings.discussionSeconds = Math.max(30, Math.min(600, partial.discussionSeconds));
@@ -560,9 +583,41 @@ export class GameEngine {
     const host = this.findPlayerById(hostId);
     if (!host?.isHost) return { ok: false, error: 'Chỉ chủ phòng mới có quyền.' };
 
-    const count = targetCount ?? Math.max(4, this.players.length);
-    const preset = generateQuickSetup(count, style);
-    this.settings.roleConfig = preset.roleConfig;
+    const count = targetCount ?? Math.max(this.settings.gameVariant === 'ONE_NIGHT' ? 3 : 4, this.players.length);
+    if (this.settings.gameVariant === 'CLASSIC') {
+      this.settings.roleConfig = generateQuickSetup(count, style).roleConfig;
+    } else {
+      this.settings.roleConfig = generateVariantDefaultDeck(
+        count,
+        this.settings.gameVariant,
+        style,
+      );
+    }
+    this.emitUpdate();
+    return { ok: true };
+  }
+
+  public setGameVariant(
+    hostId: string,
+    variant: GameVariant,
+  ): { ok: boolean; error?: string } {
+    if (this.phase !== 'LOBBY') {
+      return { ok: false, error: 'Không thể đổi thể loại khi ván đấu đang diễn ra.' };
+    }
+    const host = this.findPlayerById(hostId);
+    if (!host?.isHost) return { ok: false, error: 'Chỉ chủ phòng mới có quyền.' };
+
+    this.settings.gameVariant = variant;
+    const targetCount = Math.max(
+      variant === 'ONE_NIGHT' ? 3 : 4,
+      this.players.length,
+    );
+    this.settings.roleConfig = generateVariantDefaultDeck(targetCount, variant);
+    if (variant === 'WEREWORDS') {
+      this.settings.discussionSeconds = 240;
+    } else if (this.settings.discussionSeconds === 240) {
+      this.settings.discussionSeconds = 120;
+    }
     this.emitUpdate();
     return { ok: true };
   }
@@ -578,15 +633,25 @@ export class GameEngine {
     const host = this.findPlayerById(hostId);
     if (!host?.isHost) return { ok: false, error: 'Chỉ chủ phòng mới có thể bắt đầu.' };
 
-    if (this.players.length < 4) {
-      return { ok: false, error: 'Cần tối thiểu 4 người chơi để bắt đầu ván Ma Sói.' };
+    const variant = this.settings.gameVariant;
+    const minPlayers = variant === 'ONE_NIGHT' ? 3 : 4;
+    if (this.players.length < minPlayers) {
+      return {
+        ok: false,
+        error: `Cần tối thiểu ${minPlayers} người chơi để bắt đầu chế độ này.`,
+      };
     }
 
     const totalConfigured = countTotalConfiguredPlayers(this.settings.roleConfig);
-    if (totalConfigured !== this.players.length) {
+    const expectedCards =
+      variant === 'ONE_NIGHT' ? this.players.length + 3 : this.players.length;
+    if (totalConfigured !== expectedCards) {
       return {
         ok: false,
-        error: `Số lượng vai trò (${totalConfigured}) phải bằng số người chơi (${this.players.length}). Hãy dùng Setup Nhanh hoặc điều chỉnh bộ bài!`,
+        error:
+          variant === 'ONE_NIGHT'
+            ? `Ma Sói Một Đêm cần đúng ${expectedCards} lá bài (số người + 3 lá giữa bàn), hiện đang có ${totalConfigured} lá.`
+            : `Số lượng vai trò (${totalConfigured}) phải bằng số người chơi (${this.players.length}). Hãy dùng Setup Nhanh hoặc điều chỉnh bộ bài!`,
       };
     }
 
@@ -594,8 +659,21 @@ export class GameEngine {
     if (wolvesCount < 1) {
       return { ok: false, error: 'Cần ít nhất 1 Ma Sói hoặc Sói Đầu Đàn trong ván đấu.' };
     }
-    if (wolvesCount >= this.players.length - wolvesCount) {
+    if (
+      (variant === 'CLASSIC' || variant === 'NERF_4P') &&
+      wolvesCount >= this.players.length - wolvesCount
+    ) {
       return { ok: false, error: 'Số lượng Sói phải ít hơn số lượng phe Dân ban đầu.' };
+    }
+    if (variant === 'WEREWORDS') {
+      const mayorCount = this.settings.roleConfig.MAYOR ?? 0;
+      const seerCount = this.settings.roleConfig.SEER ?? 0;
+      if (mayorCount !== 1 || seerCount !== 1) {
+        return {
+          ok: false,
+          error: 'Ma Sói Đoán Từ cần đúng 1 Thị Trưởng và 1 Tiên Tri.',
+        };
+      }
     }
 
     // Build and shuffle deck
@@ -606,6 +684,18 @@ export class GameEngine {
       }
     }
     const shuffledDeck = shuffleArray(deck);
+
+    this.oneNightCenterCards =
+      variant === 'ONE_NIGHT' ? shuffledDeck.slice(this.players.length) : [];
+    this.werewordsTokens = [];
+    if (variant === 'WEREWORDS') {
+      const entry = pickRandomWereword();
+      this.werewordsWord = entry.word;
+      this.werewordsCategory = entry.category;
+    } else {
+      this.werewordsWord = null;
+      this.werewordsCategory = null;
+    }
 
     // Prepare Drunk 3-card pool (1 Wolf + 1 Villager + 1 unused special villager role)
     const usedRoles = new Set(shuffledDeck);
@@ -649,7 +739,8 @@ export class GameEngine {
       player.originalRole = assignedRole;
       player.currentRole = assignedRole;
       player.currentTeam = def.team;
-      player.revealedRole = null;
+      player.revealedRole =
+        variant === 'WEREWORDS' && assignedRole === 'MAYOR' ? 'MAYOR' : null;
       player.deathReason = null;
       player.diedAtPhase = null;
       player.isMutedToday = false;
@@ -658,24 +749,43 @@ export class GameEngine {
       player.trialVote = null;
       player.loverPartnerId = null;
       player.witchHealAvailable = assignedRole === 'WITCH';
-      player.witchKillAvailable = assignedRole === 'WITCH';
+      player.witchKillAvailable =
+        assignedRole === 'WITCH' && variant !== 'NERF_4P';
       player.lastProtectedId = null;
       player.seerHistory = [];
       player.isCursedConverted = false;
       player.toughGuyBittenNight = null;
       player.hunterFired = false;
+      player.nerfSeerUsesLeft = 1;
+      player.nerfBodyguardSavesLeft = 1;
+      player.oneNightActionInfo = null;
     });
 
     this.phase = 'ROLE_REVEAL';
-    const balance = calculateBalanceScore(this.settings.roleConfig);
+    const variantTitle =
+      variant === 'ONE_NIGHT'
+        ? 'Ma Sói Một Đêm'
+        : variant === 'NERF_4P'
+          ? 'Ma Sói Bản Nerf'
+          : variant === 'WEREWORDS'
+            ? 'Ma Sói Đoán Từ'
+            : 'Ma Sói Truyền Thống';
     this.addNarration(
-      `Ván đấu bắt đầu với ${this.players.length} người chơi (Điểm cân bằng: ${balance > 0 ? `+${balance}` : balance}). Mọi người hãy xem thật kín lá bài nhân vật của mình!`,
+      `Ván ${variantTitle} bắt đầu với ${this.players.length} người chơi! Mọi người hãy xem thật kín vai trò của mình.`,
       'INFO',
     );
 
-    this.schedulePhaseTimeout(15, () => this.beginNight());
+    this.schedulePhaseTimeout(15, () => this.proceedAfterRoleReveal());
     this.emitUpdate();
     return { ok: true };
+  }
+
+  private proceedAfterRoleReveal(): void {
+    if (this.settings.gameVariant === 'WEREWORDS') {
+      this.beginWerewordsPlay();
+    } else {
+      this.beginNight();
+    }
   }
 
   public confirmRoleViewed(playerId: string): void {
@@ -686,7 +796,7 @@ export class GameEngine {
     this.roleRevealReadyIds.add(playerId);
     player.hasActedThisPhase = true;
     if (this.roleRevealReadyIds.size >= this.players.length) {
-      this.beginNight();
+      this.proceedAfterRoleReveal();
     } else {
       this.emitUpdate();
     }
@@ -698,7 +808,7 @@ export class GameEngine {
 
     switch (this.phase) {
       case 'ROLE_REVEAL':
-        this.beginNight();
+        this.proceedAfterRoleReveal();
         return { ok: true };
       case 'DAWN_RESULT':
         this.proceedAfterDawn();
@@ -709,14 +819,31 @@ export class GameEngine {
       case 'DAY_VOTE':
         this.resolveDayVote();
         return { ok: true };
+      case 'ONE_NIGHT_VOTE':
+        this.resolveOneNightVote();
+        return { ok: true };
       case 'DAY_TRIAL':
         this.resolveDayTrial();
+        return { ok: true };
+      case 'WEREWORDS_PLAY':
+        this.beginWerewordsVote();
+        return { ok: true };
+      case 'WEREWORDS_VOTE':
+        this.resolveWerewordsVote();
+        return { ok: true };
+      case 'WEREWORDS_WOLF_GUESS':
+        this.finishGame(
+          'VILLAGER',
+          'Hết giờ chỉ điểm! Phe Dân Làng đã đoán đúng từ khóa và bảo vệ Tiên Tri.',
+        );
         return { ok: true };
       case 'NIGHT_CUPID':
       case 'NIGHT_BODYGUARD':
       case 'NIGHT_WOLF':
       case 'NIGHT_WITCH':
       case 'NIGHT_SEER':
+      case 'NIGHT_ROBBER':
+      case 'NIGHT_TROUBLEMAKER':
       case 'NIGHT_SPELLCASTER':
       case 'NIGHT_DRUNK':
         this.advanceNightStep();
@@ -739,6 +866,10 @@ export class GameEngine {
     this.trialAccusedId = null;
     this.hunterPendingPlayerId = null;
     this.hunterReturnPhase = null;
+    this.oneNightCenterCards = [];
+    this.werewordsWord = null;
+    this.werewordsCategory = null;
+    this.werewordsTokens = [];
     this.players.forEach((p) => {
       p.isAlive = true;
       p.revealedRole = null;
@@ -749,6 +880,7 @@ export class GameEngine {
       p.votedTargetId = null;
       p.trialVote = null;
       p.loverPartnerId = null;
+      p.oneNightActionInfo = null;
     });
     this.addNarration('Chủ phòng đã đưa mọi người quay lại phòng chờ.', 'INFO');
     this.emitUpdate();
@@ -785,15 +917,18 @@ export class GameEngine {
   }
 
   private getNextNightPhase(current: GamePhase | null): GamePhase | 'RESOLVE_NIGHT' {
-    const order: GamePhase[] = [
-      'NIGHT_CUPID',
-      'NIGHT_BODYGUARD',
-      'NIGHT_WOLF',
-      'NIGHT_WITCH',
-      'NIGHT_SEER',
-      'NIGHT_SPELLCASTER',
-      'NIGHT_DRUNK',
-    ];
+    const order: GamePhase[] =
+      this.settings.gameVariant === 'ONE_NIGHT'
+        ? ['NIGHT_WOLF', 'NIGHT_SEER', 'NIGHT_ROBBER', 'NIGHT_TROUBLEMAKER']
+        : [
+            'NIGHT_CUPID',
+            'NIGHT_BODYGUARD',
+            'NIGHT_WOLF',
+            'NIGHT_WITCH',
+            'NIGHT_SEER',
+            'NIGHT_SPELLCASTER',
+            'NIGHT_DRUNK',
+          ];
 
     const startIdx = current ? order.indexOf(current) + 1 : 0;
     for (let i = startIdx; i < order.length; i += 1) {
@@ -806,6 +941,22 @@ export class GameEngine {
   }
 
   private shouldRunNightPhase(phase: GamePhase): boolean {
+    if (this.settings.gameVariant === 'ONE_NIGHT') {
+      switch (phase) {
+        case 'NIGHT_WOLF':
+          return this.players.some((p) => WOLF_ROLES.has(p.originalRole));
+        case 'NIGHT_SEER':
+          return this.players.some((p) => p.originalRole === 'SEER');
+        case 'NIGHT_ROBBER':
+          return this.players.some((p) => p.originalRole === 'ROBBER');
+        case 'NIGHT_TROUBLEMAKER':
+          return this.players.some((p) => p.originalRole === 'TROUBLEMAKER');
+        default:
+          return false;
+      }
+    }
+
+    const isNerf = this.settings.gameVariant === 'NERF_4P';
     switch (phase) {
       case 'NIGHT_CUPID':
         return (
@@ -813,7 +964,12 @@ export class GameEngine {
           this.players.some((p) => p.isAlive && p.currentRole === 'CUPID')
         );
       case 'NIGHT_BODYGUARD':
-        return this.players.some((p) => p.isAlive && p.currentRole === 'BODYGUARD');
+        return this.players.some(
+          (p) =>
+            p.isAlive &&
+            p.currentRole === 'BODYGUARD' &&
+            (!isNerf || p.nerfBodyguardSavesLeft > 0),
+        );
       case 'NIGHT_WOLF':
         return this.players.some((p) => p.isAlive && WOLF_ROLES.has(p.currentRole));
       case 'NIGHT_WITCH':
@@ -824,7 +980,12 @@ export class GameEngine {
             (p.witchHealAvailable || p.witchKillAvailable),
         );
       case 'NIGHT_SEER':
-        return this.players.some((p) => p.isAlive && p.currentRole === 'SEER');
+        return this.players.some(
+          (p) =>
+            p.isAlive &&
+            p.currentRole === 'SEER' &&
+            (!isNerf || p.nerfSeerUsesLeft > 0),
+        );
       case 'NIGHT_SPELLCASTER':
         return this.players.some((p) => p.isAlive && p.currentRole === 'SPELLCASTER');
       case 'NIGHT_DRUNK':
@@ -844,7 +1005,11 @@ export class GameEngine {
 
     const next = this.getNextNightPhase(fromStart ? null : this.phase);
     if (next === 'RESOLVE_NIGHT') {
-      this.resolveNight();
+      if (this.settings.gameVariant === 'ONE_NIGHT') {
+        this.beginDayDiscussion();
+      } else {
+        this.resolveNight();
+      }
       return;
     }
 
@@ -860,11 +1025,27 @@ export class GameEngine {
         break;
       case 'NIGHT_BODYGUARD':
         this.addNarration(
-          'Bảo Vệ ơi, hãy thức dậy và chọn 1 người để che chở đêm nay.',
+          this.settings.gameVariant === 'NERF_4P'
+            ? 'Bảo Vệ ơi, hãy thức dậy chọn 1 người khác để che chở (không tự cứu, tối đa chặn thành công 1 lần).'
+            : 'Bảo Vệ ơi, hãy thức dậy và chọn 1 người để che chở đêm nay.',
           'NIGHT',
         );
         break;
       case 'NIGHT_WOLF':
+        if (this.settings.gameVariant === 'ONE_NIGHT') {
+          this.addNarration(
+            'Ma Sói Một Đêm thức dậy để nhận mặt nhau (nếu chỉ có 1 Sói thì được xem 1 lá bài giữa bàn)!',
+            'NIGHT',
+          );
+          break;
+        }
+        if (this.settings.gameVariant === 'NERF_4P' && this.roundNumber === 1) {
+          this.addNarration(
+            'Đêm 1 bản Nerf: Ma Sói chỉ thức dậy làm quen, chưa được cắn ai đêm đầu!',
+            'NIGHT',
+          );
+          break;
+        }
         if (this.wolvesBlockedTonight) {
           this.addNarration(
             'Bầy Ma Sói thức dậy... nhưng bị nhiễm bệnh từ Người Bệnh nên đêm nay không thể cắn ai!',
@@ -877,19 +1058,35 @@ export class GameEngine {
         this.addNarration(
           this.isBigBadWolfAlive()
             ? 'Bầy Ma Sói và Sói Đầu Đàn hãy thức dậy, chọn tối đa 2 con mồi ngồi cạnh nhau!'
-            : 'Bầy Ma Sói hãy thức dậy cùng nhau và chọn 1 dân làng để săn đêm nay!',
+            : 'Bầy Ma Sói hãy thức dậy cùng nhau và chọn 1 người để săn đêm nay!',
           'NIGHT',
         );
         break;
       case 'NIGHT_WITCH':
         this.addNarration(
-          'Phù Thuỷ ơi, hãy thức dậy và quyết định dùng bình thuốc cứu hay độc.',
+          'Phù Thuỷ ơi, hãy thức dậy và quyết định dùng bình thuốc.',
           'NIGHT',
         );
         break;
       case 'NIGHT_SEER':
         this.addNarration(
-          'Tiên Tri ơi, hãy thức dậy và chọn 1 người để soi phe.',
+          this.settings.gameVariant === 'ONE_NIGHT'
+            ? 'Tiên Tri ơi, hãy thức dậy để xem 1 người chơi khác HOẶC 2 lá bài giữa bàn!'
+            : this.settings.gameVariant === 'NERF_4P'
+              ? 'Tiên Tri ơi, hãy thức dậy (bản Nerf chỉ được soi tối đa 1 lần cả ván).'
+              : 'Tiên Tri ơi, hãy thức dậy và chọn 1 người để soi phe.',
+          'NIGHT',
+        );
+        break;
+      case 'NIGHT_ROBBER':
+        this.addNarration(
+          'Kẻ Trộm ơi, hãy thức dậy, đổi bài của mình với 1 người chơi khác và xem bài mới!',
+          'NIGHT',
+        );
+        break;
+      case 'NIGHT_TROUBLEMAKER':
+        this.addNarration(
+          'Kẻ Phá Rối ơi, hãy thức dậy và bí mật tráo bài của 2 người chơi khác!',
           'NIGHT',
         );
         break;
@@ -971,6 +1168,14 @@ export class GameEngine {
     if (!bg?.isAlive || bg.currentRole !== 'BODYGUARD') {
       return { ok: false, error: 'Bạn không phải Bảo Vệ.' };
     }
+    if (this.settings.gameVariant === 'NERF_4P') {
+      if (bg.nerfBodyguardSavesLeft <= 0) {
+        return { ok: false, error: 'Bản Nerf: Bảo Vệ đã dùng hết 1 lần bảo vệ thành công!' };
+      }
+      if (targetId === playerId) {
+        return { ok: false, error: 'Bản Nerf: Bảo Vệ không được tự bảo vệ bản thân!' };
+      }
+    }
     const target = this.findPlayerById(targetId);
     if (!target?.isAlive) {
       return { ok: false, error: 'Mục tiêu không hợp lệ.' };
@@ -998,6 +1203,12 @@ export class GameEngine {
   ): { ok: boolean; error?: string } {
     if (this.phase !== 'NIGHT_WOLF') {
       return { ok: false, error: 'Chưa đến lượt Ma Sói.' };
+    }
+    if (this.settings.gameVariant === 'ONE_NIGHT') {
+      return { ok: false, error: 'Ma Sói Một Đêm không cắn người vào ban đêm.' };
+    }
+    if (this.settings.gameVariant === 'NERF_4P' && this.roundNumber === 1) {
+      return { ok: false, error: 'Bản Nerf: Đêm 1 Ma Sói chưa được cắn ai.' };
     }
     if (this.wolvesBlockedTonight) {
       this.advanceNightStep();
@@ -1049,6 +1260,65 @@ export class GameEngine {
       this.emitUpdate();
     }
     return { ok: true };
+  }
+
+  public confirmOneNightWolf(playerId: string): { ok: boolean; error?: string } {
+    if (this.phase !== 'NIGHT_WOLF') {
+      return { ok: false, error: 'Chưa đến lượt Ma Sói.' };
+    }
+    const wolf = this.findPlayerById(playerId);
+    if (!wolf?.isAlive || !WOLF_ROLES.has(wolf.originalRole)) {
+      return { ok: false, error: 'Bạn không phải Ma Sói.' };
+    }
+    if (this.settings.gameVariant === 'NERF_4P' && this.roundNumber === 1) {
+      wolf.hasActedThisPhase = true;
+      const aliveWolves = this.players.filter(
+        (p) => p.isAlive && WOLF_ROLES.has(p.currentRole),
+      );
+      if (aliveWolves.every((w) => w.hasActedThisPhase)) {
+        this.advanceNightStep();
+      } else {
+        this.emitUpdate();
+      }
+      return { ok: true };
+    }
+    if (this.settings.gameVariant !== 'ONE_NIGHT') {
+      return { ok: false, error: 'Chỉ áp dụng cho Ma Sói Một Đêm.' };
+    }
+    wolf.hasActedThisPhase = true;
+    const wolves = this.players.filter((p) => WOLF_ROLES.has(p.originalRole));
+    if (wolves.every((w) => w.hasActedThisPhase)) {
+      this.advanceNightStep();
+    } else {
+      this.emitUpdate();
+    }
+    return { ok: true };
+  }
+
+  public submitOneNightWolfPeek(
+    playerId: string,
+    centerIndex: number,
+  ): { ok: boolean; peekedRole?: RoleId; error?: string } {
+    if (this.phase !== 'NIGHT_WOLF' || this.settings.gameVariant !== 'ONE_NIGHT') {
+      return { ok: false, error: 'Không thể xem bài giữa bàn lúc này.' };
+    }
+    const wolf = this.findPlayerById(playerId);
+    if (!wolf || !WOLF_ROLES.has(wolf.originalRole)) {
+      return { ok: false, error: 'Bạn không phải Ma Sói.' };
+    }
+    const wolves = this.players.filter((p) => WOLF_ROLES.has(p.originalRole));
+    if (wolves.length !== 1) {
+      return { ok: false, error: 'Chỉ Sói đơn độc mới được xem 1 lá bài giữa bàn.' };
+    }
+    if (centerIndex < 0 || centerIndex >= this.oneNightCenterCards.length) {
+      return { ok: false, error: 'Lá giữa bàn không hợp lệ.' };
+    }
+    const peekedRole = this.oneNightCenterCards[centerIndex];
+    wolf.oneNightActionInfo = `Lá giữa bàn #${centerIndex + 1} là: ${ROLES[peekedRole].nameVi}!`;
+    wolf.hasActedThisPhase = true;
+    this.schedulePhaseTimeout(5, () => this.advanceNightStep());
+    this.emitUpdate();
+    return { ok: true, peekedRole };
   }
 
   private getPendingWolfTargets(): InternalPlayer[] {
@@ -1112,6 +1382,9 @@ export class GameEngine {
       if (!witch.witchHealAvailable) {
         return { ok: false, error: 'Bạn đã hết bình thuốc cứu.' };
       }
+      if (this.settings.gameVariant === 'NERF_4P' && healTargetId === playerId) {
+        return { ok: false, error: 'Bản Nerf: Phù Thuỷ không được tự cứu chính mình!' };
+      }
       const wounded = this.getMortallyWoundedByWolvesTonight();
       if (!wounded.some((p) => p.id === healTargetId)) {
         return { ok: false, error: 'Chỉ có thể cứu người bị Sói tấn công đêm nay.' };
@@ -1146,11 +1419,18 @@ export class GameEngine {
       return { ok: false, error: 'Chưa đến lượt Tiên Tri.' };
     }
     const seer = this.findPlayerById(playerId);
-    if (!seer?.isAlive || seer.currentRole !== 'SEER') {
+    const isOneNight = this.settings.gameVariant === 'ONE_NIGHT';
+    const seerMatch = isOneNight
+      ? seer?.originalRole === 'SEER'
+      : Boolean(seer?.isAlive && seer.currentRole === 'SEER');
+    if (!seer || !seerMatch) {
       return { ok: false, error: 'Bạn không phải Tiên Tri.' };
     }
     if (seer.hasActedThisPhase) {
       return { ok: false, error: 'Đêm nay bạn đã soi rồi.' };
+    }
+    if (this.settings.gameVariant === 'NERF_4P' && seer.nerfSeerUsesLeft <= 0) {
+      return { ok: false, error: 'Bản Nerf: Tiên Tri đã dùng hết 1 lần soi duy nhất!' };
     }
     if (targetId === playerId) {
       return { ok: false, error: 'Không thể tự soi chính mình.' };
@@ -1158,6 +1438,15 @@ export class GameEngine {
     const target = this.findPlayerById(targetId);
     if (!target?.isAlive) {
       return { ok: false, error: 'Người chơi không hợp lệ.' };
+    }
+
+    if (isOneNight) {
+      seer.oneNightActionInfo = `Bạn đã soi ${target.name}: lá bài hiện tại là ${ROLES[target.currentRole].nameVi}!`;
+      seer.hasActedThisPhase = true;
+      this.nightActions.seerDone = true;
+      this.schedulePhaseTimeout(5, () => this.advanceNightStep());
+      this.emitUpdate();
+      return { ok: true, targetName: target.name };
     }
 
     // Card rules:
@@ -1173,6 +1462,9 @@ export class GameEngine {
       isWolf,
       night: this.roundNumber,
     });
+    if (this.settings.gameVariant === 'NERF_4P') {
+      seer.nerfSeerUsesLeft = Math.max(0, seer.nerfSeerUsesLeft - 1);
+    }
     seer.hasActedThisPhase = true;
     this.nightActions.seerDone = true;
 
@@ -1183,10 +1475,134 @@ export class GameEngine {
     return { ok: true, isWolf, targetName: target.name };
   }
 
+  public skipNerfSeer(playerId: string): { ok: boolean; error?: string } {
+    if (this.phase !== 'NIGHT_SEER' || this.settings.gameVariant !== 'NERF_4P') {
+      return { ok: false, error: 'Không thể bỏ qua lúc này.' };
+    }
+    const seer = this.findPlayerById(playerId);
+    if (!seer?.isAlive || seer.currentRole !== 'SEER') {
+      return { ok: false, error: 'Bạn không phải Tiên Tri.' };
+    }
+    this.advanceNightStep();
+    return { ok: true };
+  }
+
+  public submitOneNightSeerCenter(
+    playerId: string,
+    indexA: number,
+    indexB: number,
+  ): { ok: boolean; error?: string } {
+    if (this.phase !== 'NIGHT_SEER' || this.settings.gameVariant !== 'ONE_NIGHT') {
+      return { ok: false, error: 'Chỉ dùng trong Ma Sói Một Đêm.' };
+    }
+    const seer = this.findPlayerById(playerId);
+    if (!seer || seer.originalRole !== 'SEER' || seer.hasActedThisPhase) {
+      return { ok: false, error: 'Không thể soi lúc này.' };
+    }
+    if (
+      indexA === indexB ||
+      indexA < 0 ||
+      indexB < 0 ||
+      indexA >= this.oneNightCenterCards.length ||
+      indexB >= this.oneNightCenterCards.length
+    ) {
+      return { ok: false, error: 'Phải chọn 2 lá bài giữa bàn khác nhau.' };
+    }
+    const roleA = ROLES[this.oneNightCenterCards[indexA]].nameVi;
+    const roleB = ROLES[this.oneNightCenterCards[indexB]].nameVi;
+    seer.oneNightActionInfo = `2 lá giữa bàn bạn xem được: Lá #${indexA + 1} (${roleA}) & Lá #${indexB + 1} (${roleB}).`;
+    seer.hasActedThisPhase = true;
+    this.nightActions.seerDone = true;
+    this.schedulePhaseTimeout(5, () => this.advanceNightStep());
+    this.emitUpdate();
+    return { ok: true };
+  }
+
+  public submitRobberAction(
+    playerId: string,
+    targetId: string,
+  ): { ok: boolean; stolenRole?: RoleId; error?: string } {
+    if (this.phase !== 'NIGHT_ROBBER' || this.settings.gameVariant !== 'ONE_NIGHT') {
+      return { ok: false, error: 'Chưa đến lượt Kẻ Trộm.' };
+    }
+    const robber = this.findPlayerById(playerId);
+    if (!robber || robber.originalRole !== 'ROBBER' || robber.hasActedThisPhase) {
+      return { ok: false, error: 'Bạn không thể hành động lúc này.' };
+    }
+    if (targetId === playerId) {
+      return { ok: false, error: 'Phải chọn 1 người chơi khác để trộm bài.' };
+    }
+    const target = this.findPlayerById(targetId);
+    if (!target) {
+      return { ok: false, error: 'Mục tiêu không hợp lệ.' };
+    }
+
+    const robberOldRole = robber.currentRole;
+    const robberOldTeam = robber.currentTeam;
+    robber.currentRole = target.currentRole;
+    robber.currentTeam = target.currentTeam;
+    target.currentRole = robberOldRole;
+    target.currentTeam = robberOldTeam;
+
+    robber.oneNightActionInfo = `Bạn đã tráo bài với ${target.name} và nhận được vai mới: ${ROLES[robber.currentRole].nameVi}!`;
+    robber.hasActedThisPhase = true;
+    this.schedulePhaseTimeout(5, () => this.advanceNightStep());
+    this.emitUpdate();
+    return { ok: true, stolenRole: robber.currentRole };
+  }
+
+  public submitTroublemakerAction(
+    playerId: string,
+    targetAId: string,
+    targetBId: string,
+  ): { ok: boolean; error?: string } {
+    if (
+      this.phase !== 'NIGHT_TROUBLEMAKER' ||
+      this.settings.gameVariant !== 'ONE_NIGHT'
+    ) {
+      return { ok: false, error: 'Chưa đến lượt Kẻ Phá Rối.' };
+    }
+    const tm = this.findPlayerById(playerId);
+    if (!tm || tm.originalRole !== 'TROUBLEMAKER' || tm.hasActedThisPhase) {
+      return { ok: false, error: 'Bạn không thể hành động lúc này.' };
+    }
+    if (targetAId === targetBId || targetAId === playerId || targetBId === playerId) {
+      return { ok: false, error: 'Phải chọn 2 người chơi khác (không phải chính mình).' };
+    }
+    const pA = this.findPlayerById(targetAId);
+    const pB = this.findPlayerById(targetBId);
+    if (!pA || !pB) {
+      return { ok: false, error: 'Người chơi không hợp lệ.' };
+    }
+
+    const roleA = pA.currentRole;
+    const teamA = pA.currentTeam;
+    pA.currentRole = pB.currentRole;
+    pA.currentTeam = pB.currentTeam;
+    pB.currentRole = roleA;
+    pB.currentTeam = teamA;
+
+    tm.oneNightActionInfo = `Bạn đã bí mật tráo bài của ${pA.name} và ${pB.name}!`;
+    tm.hasActedThisPhase = true;
+    this.advanceNightStep();
+    return { ok: true };
+  }
+
   public finishSeerEarly(playerId: string): void {
+    if (this.phase === 'NIGHT_ROBBER') {
+      const r = this.findPlayerById(playerId);
+      if (r?.originalRole === 'ROBBER' && r.hasActedThisPhase) {
+        this.advanceNightStep();
+      }
+      return;
+    }
     if (this.phase !== 'NIGHT_SEER') return;
     const seer = this.findPlayerById(playerId);
-    if (seer?.currentRole === 'SEER' && seer.hasActedThisPhase) {
+    if (
+      seer &&
+      (seer.currentRole === 'SEER' || seer.originalRole === 'SEER') &&
+      seer.hasActedThisPhase
+    ) {
       this.advanceNightStep();
     }
   }
@@ -1291,6 +1707,10 @@ export class GameEngine {
       if (!target.isAlive) continue;
 
       if (target.id === this.nightActions.bodyguardTargetId) {
+        if (this.settings.gameVariant === 'NERF_4P') {
+          const bg = this.players.find((p) => p.isAlive && p.currentRole === 'BODYGUARD');
+          if (bg) bg.nerfBodyguardSavesLeft = Math.max(0, bg.nerfBodyguardSavesLeft - 1);
+        }
         continue; // Saved by Bodyguard
       }
       if (target.id === this.nightActions.witchHealTargetId) {
@@ -1397,9 +1817,13 @@ export class GameEngine {
     this.addNarration(dawnMsg, 'DAWN');
 
     // Check if any dead player is an un-fired Hunter
-    const deadHunter = deadTonight.find(
-      (d) => d.player.currentRole === 'HUNTER' && !d.player.hunterFired,
-    )?.player;
+    // In NERF_4P: Hunter can ONLY shoot when hung during the day, NOT when killed at night!
+    const deadHunter =
+      this.settings.gameVariant === 'NERF_4P'
+        ? undefined
+        : deadTonight.find(
+            (d) => d.player.currentRole === 'HUNTER' && !d.player.hunterFired,
+          )?.player;
     if (deadHunter) {
       this.hunterPendingPlayerId = deadHunter.id;
       this.hunterReturnPhase = 'DAY_DISCUSSION';
@@ -1524,11 +1948,18 @@ export class GameEngine {
     this.discussionSkipVotes.clear();
 
     const modeHint =
-      this.settings.playMode === 'SILENT_CHAT'
-        ? 'Mọi người hãy thảo luận trong khung chat để tìm ra Ma Sói!'
-        : 'Mọi người hãy mở mic / trò chuyện trực tiếp để biện luận tìm ra Ma Sói!';
+      this.settings.gameVariant === 'ONE_NIGHT'
+        ? 'Trời sáng rồi (không ai chết đêm)! Hãy tranh luận xem ai đang giữ lá Ma Sói sau các pha tráo bài!'
+        : this.settings.playMode === 'SILENT_CHAT'
+          ? 'Mọi người hãy thảo luận trong khung chat để tìm ra Ma Sói!'
+          : 'Mọi người hãy mở mic / trò chuyện trực tiếp để biện luận tìm ra Ma Sói!';
 
-    this.addNarration(`Ngày thứ ${this.roundNumber} bắt đầu. ${modeHint}`, 'DAWN');
+    this.addNarration(
+      this.settings.gameVariant === 'ONE_NIGHT'
+        ? modeHint
+        : `Ngày thứ ${this.roundNumber} bắt đầu. ${modeHint}`,
+      'DAWN',
+    );
     this.schedulePhaseTimeout(this.settings.discussionSeconds, () =>
       this.beginDayVote(),
     );
@@ -1565,6 +1996,20 @@ export class GameEngine {
 
   private beginDayVote(): void {
     this.clearTimer();
+    if (this.settings.gameVariant === 'ONE_NIGHT') {
+      this.phase = 'ONE_NIGHT_VOTE';
+      this.resetPlayerPhaseFlags();
+      this.addNarration(
+        'Hết giờ thảo luận! Tất cả cùng bỏ phiếu chỉ mặt 1 người nghi là Ma Sói!',
+        'INFO',
+      );
+      this.schedulePhaseTimeout(this.settings.voteSeconds, () =>
+        this.resolveOneNightVote(),
+      );
+      this.emitUpdate();
+      return;
+    }
+
     this.phase = 'DAY_VOTE';
     this.resetPlayerPhaseFlags();
     this.addNarration(
@@ -1579,11 +2024,22 @@ export class GameEngine {
     playerId: string,
     targetId: string | 'SKIP',
   ): { ok: boolean; error?: string } {
-    if (this.phase !== 'DAY_VOTE') {
+    if (
+      this.phase !== 'DAY_VOTE' &&
+      this.phase !== 'ONE_NIGHT_VOTE' &&
+      this.phase !== 'WEREWORDS_VOTE'
+    ) {
       return { ok: false, error: 'Hiện chưa đến lúc bỏ phiếu.' };
     }
     const voter = this.findPlayerById(playerId);
     if (!voter?.isAlive) return { ok: false, error: 'Người đã chết không thể bỏ phiếu.' };
+
+    if (
+      (this.phase === 'ONE_NIGHT_VOTE' || this.phase === 'WEREWORDS_VOTE') &&
+      targetId === 'SKIP'
+    ) {
+      return { ok: false, error: 'Chế độ này bắt buộc chọn 1 người chơi!' };
+    }
 
     if (targetId !== 'SKIP') {
       const target = this.findPlayerById(targetId);
@@ -1595,11 +2051,97 @@ export class GameEngine {
 
     const alive = this.players.filter((p) => p.isAlive);
     if (alive.every((p) => p.hasActedThisPhase)) {
-      this.resolveDayVote();
+      if (this.phase === 'ONE_NIGHT_VOTE') this.resolveOneNightVote();
+      else if (this.phase === 'WEREWORDS_VOTE') this.resolveWerewordsVote();
+      else this.resolveDayVote();
     } else {
       this.emitUpdate();
     }
     return { ok: true };
+  }
+
+  private resolveOneNightVote(): void {
+    this.clearTimer();
+    const tally = new Map<string, number>();
+    for (const p of this.players) {
+      if (p.votedTargetId && p.votedTargetId !== 'SKIP') {
+        tally.set(p.votedTargetId, (tally.get(p.votedTargetId) ?? 0) + 1);
+      }
+    }
+
+    let maxVotes = 0;
+    for (const count of tally.values()) {
+      if (count > maxVotes) maxVotes = count;
+    }
+
+    const executedIds =
+      maxVotes >= 2
+        ? Array.from(tally.entries())
+            .filter(([, count]) => count === maxVotes)
+            .map(([id]) => id)
+        : [];
+
+    const executedPlayers = executedIds
+      .map((id) => this.findPlayerById(id))
+      .filter((p): p is InternalPlayer => Boolean(p));
+
+    executedPlayers.forEach((p) => {
+      p.isAlive = false;
+      p.deathReason = 'Bị treo cổ ở cuộc bỏ phiếu Một Đêm';
+    });
+
+    const anyWolfInPlay = this.players.some((p) => WOLF_ROLES.has(p.currentRole));
+
+    if (executedPlayers.some((p) => p.currentRole === 'TANNER')) {
+      const tannerNames = executedPlayers
+        .filter((p) => p.currentRole === 'TANNER')
+        .map((p) => p.name)
+        .join(', ');
+      this.finishGame(
+        'TANNER',
+        `Chán Đời (${tannerNames}) đã bị dân làng treo cổ đúng như mong muốn — Chán Đời thắng độc tôn!`,
+      );
+      return;
+    }
+
+    if (executedPlayers.some((p) => WOLF_ROLES.has(p.currentRole))) {
+      const wolfNames = executedPlayers
+        .filter((p) => WOLF_ROLES.has(p.currentRole))
+        .map((p) => p.name)
+        .join(', ');
+      this.finishGame(
+        'VILLAGER',
+        `Dân làng đã chỉ mặt treo cổ đúng Ma Sói (${wolfNames})! Phe Dân Làng chiến thắng!`,
+      );
+      return;
+    }
+
+    if (!anyWolfInPlay && executedPlayers.length === 0) {
+      this.finishGame(
+        'VILLAGER',
+        'Cả 2 lá Ma Sói đều nằm ở giữa bàn và không ai bị treo cổ oan! Phe Dân Làng chiến thắng!',
+      );
+      return;
+    }
+
+    if (!anyWolfInPlay && executedPlayers.length > 0) {
+      this.finishGame(
+        'WEREWOLF',
+        `Không có Ma Sói nào trong tay người chơi nhưng làng vẫn treo cổ nhầm ${executedPlayers.map((p) => p.name).join(', ')}!`,
+      );
+      return;
+    }
+
+    const realWolves = this.players
+      .filter((p) => WOLF_ROLES.has(p.currentRole))
+      .map((p) => p.name)
+      .join(', ');
+    this.finishGame(
+      'WEREWOLF',
+      executedPlayers.length === 0
+        ? `Số phiếu hòa mỗi người 1 phiếu nên không ai bị treo cổ — Ma Sói (${realWolves}) đã thoát nạn và thắng!`
+        : `Dân làng treo cổ nhầm người vô tội! Ma Sói thật sự là ${realWolves} đã chiến thắng!`,
+    );
   }
 
   private resolveDayVote(): void {
@@ -1751,6 +2293,15 @@ export class GameEngine {
         'ALERT',
       );
 
+      // Tanner (Chán Đời) wins immediately if hung!
+      if (accused.currentRole === 'TANNER') {
+        this.finishGame(
+          'TANNER',
+          `Chán Đời ${accused.name} đã đạt được tâm nguyện bị dân làng treo cổ và giành chiến thắng!`,
+        );
+        return;
+      }
+
       const deadHunter = chainDead.find(
         (d) => d.player.currentRole === 'HUNTER' && !d.player.hunterFired,
       )?.player;
@@ -1767,6 +2318,166 @@ export class GameEngine {
 
     if (this.checkAndApplyWinCondition()) return;
     this.beginNight();
+  }
+
+  // ==================== WEREWORDS (MA SÓI ĐOÁN TỪ) ====================
+
+  private beginWerewordsPlay(): void {
+    this.clearTimer();
+    this.roundNumber = 1;
+    this.phase = 'WEREWORDS_PLAY';
+    this.resetPlayerPhaseFlags();
+    const mayor = this.players.find((p) => p.currentRole === 'MAYOR');
+    const seconds = Math.max(60, this.settings.discussionSeconds || 240);
+    this.addNarration(
+      `Bắt đầu Ma Sói Đoán Từ! Chủ đề: "${this.werewordsCategory}". Mọi người có ${Math.round(seconds / 60)} phút đặt câu hỏi Có/Không cho Thị Trưởng ${mayor?.name ?? ''}!`,
+      'DAWN',
+    );
+    this.schedulePhaseTimeout(seconds, () => this.beginWerewordsVote());
+    this.emitUpdate();
+  }
+
+  public submitWerewordsToken(
+    playerId: string,
+    type: WerewordsTokenType,
+    questionNote?: string,
+  ): { ok: boolean; error?: string } {
+    if (this.phase !== 'WEREWORDS_PLAY') {
+      return { ok: false, error: 'Chưa đến giai đoạn đoán từ.' };
+    }
+    const mayor = this.findPlayerById(playerId);
+    if (!mayor || mayor.currentRole !== 'MAYOR') {
+      return { ok: false, error: 'Chỉ Thị Trưởng mới có thể trả lời thẻ.' };
+    }
+
+    const labelMap: Record<WerewordsTokenType, string> = {
+      YES: '✅ Có',
+      NO: '❌ Không',
+      MAYBE: '🤔 Có thể / Tùy',
+      SO_CLOSE: '🔥 Gần đúng rồi!',
+      WRONG: '🚫 Lạc hướng rồi',
+    };
+
+    this.werewordsTokens.push({
+      id: crypto.randomUUID(),
+      type,
+      label: labelMap[type],
+      questionNote: questionNote?.trim().slice(0, 80) || undefined,
+      timestamp: Date.now(),
+    });
+    if (this.werewordsTokens.length > 40) this.werewordsTokens.shift();
+    this.emitUpdate();
+    return { ok: true };
+  }
+
+  public submitWerewordsGuessed(
+    playerId: string,
+  ): { ok: boolean; error?: string } {
+    if (this.phase !== 'WEREWORDS_PLAY') {
+      return { ok: false, error: 'Không ở giai đoạn đoán từ.' };
+    }
+    const mayor = this.findPlayerById(playerId);
+    if (!mayor || mayor.currentRole !== 'MAYOR') {
+      return { ok: false, error: 'Chỉ Thị Trưởng mới có quyền xác nhận đã đoán trúng từ khóa.' };
+    }
+    this.handleWerewordsWordGuessed(mayor.name);
+    return { ok: true };
+  }
+
+  private handleWerewordsWordGuessed(byName: string): void {
+    this.clearTimer();
+    this.phase = 'WEREWORDS_WOLF_GUESS';
+    this.resetPlayerPhaseFlags();
+    this.addNarration(
+      `CHÍNH XÁC! (${byName}) Từ khóa bí mật là "${this.werewordsWord}"! Ma Sói có 1 cơ hội cuối chỉ đúng Tiên Tri để lật kèo!`,
+      'ALERT',
+    );
+    this.schedulePhaseTimeout(25, () =>
+      this.finishGame(
+        'VILLAGER',
+        `Cả làng đoán đúng từ khóa "${this.werewordsWord}" và Ma Sói hết giờ chỉ điểm Tiên Tri! Phe Dân Làng chiến thắng!`,
+      ),
+    );
+    this.emitUpdate();
+  }
+
+  public submitWerewordsWolfGuess(
+    playerId: string,
+    targetId: string,
+  ): { ok: boolean; error?: string } {
+    if (this.phase !== 'WEREWORDS_WOLF_GUESS') {
+      return { ok: false, error: 'Hiện không phải lúc Sói chỉ điểm Tiên Tri.' };
+    }
+    const wolf = this.findPlayerById(playerId);
+    if (!wolf || !WOLF_ROLES.has(wolf.currentRole)) {
+      return { ok: false, error: 'Chỉ Ma Sói mới được chỉ điểm Tiên Tri.' };
+    }
+    const target = this.findPlayerById(targetId);
+    if (!target) return { ok: false, error: 'Mục tiêu không hợp lệ.' };
+
+    if (target.currentRole === 'SEER') {
+      this.finishGame(
+        'WEREWOLF',
+        `Cả làng đoán được "${this.werewordsWord}", NHƯNG Ma Sói ${wolf.name} đã chỉ đúng Tiên Tri ${target.name} và lật kèo chiến thắng!`,
+      );
+    } else {
+      this.finishGame(
+        'VILLAGER',
+        `Cả làng đoán đúng "${this.werewordsWord}" và Ma Sói ${wolf.name} đoán nhầm ${target.name}! Phe Dân Làng chiến thắng!`,
+      );
+    }
+    return { ok: true };
+  }
+
+  private beginWerewordsVote(): void {
+    this.clearTimer();
+    this.phase = 'WEREWORDS_VOTE';
+    this.resetPlayerPhaseFlags();
+    this.addNarration(
+      `Hết giờ mà chưa đoán ra từ khóa "${this.werewordsWord}"! Cả làng hãy bỏ phiếu chỉ mặt Ma Sói!`,
+      'ALERT',
+    );
+    this.schedulePhaseTimeout(this.settings.voteSeconds, () =>
+      this.resolveWerewordsVote(),
+    );
+    this.emitUpdate();
+  }
+
+  private resolveWerewordsVote(): void {
+    this.clearTimer();
+    const tally = new Map<string, number>();
+    for (const p of this.players) {
+      if (p.votedTargetId && p.votedTargetId !== 'SKIP') {
+        tally.set(p.votedTargetId, (tally.get(p.votedTargetId) ?? 0) + 1);
+      }
+    }
+
+    let maxVotes = 0;
+    for (const count of tally.values()) {
+      if (count > maxVotes) maxVotes = count;
+    }
+
+    const topPlayers = Array.from(tally.entries())
+      .filter(([, count]) => count === maxVotes && maxVotes > 0)
+      .map(([id]) => this.findPlayerById(id))
+      .filter((p): p is InternalPlayer => Boolean(p));
+
+    const caughtWolf = topPlayers.find((p) => WOLF_ROLES.has(p.currentRole));
+    if (caughtWolf && topPlayers.length === 1) {
+      this.finishGame(
+        'VILLAGER',
+        `Dù không đoán ra từ khóa "${this.werewordsWord}", cả làng đã vạch mặt đúng Ma Sói ${caughtWolf.name}! Phe Dân Làng chiến thắng!`,
+      );
+    } else {
+      const realWolves = this.players
+        .filter((p) => WOLF_ROLES.has(p.currentRole))
+        .map((p) => p.name)
+        .join(', ');
+      this.finishGame(
+        'WEREWOLF',
+        `Không đoán ra từ khóa "${this.werewordsWord}" và cũng không bắt đúng Ma Sói (${realWolves})! Phe Ma Sói chiến thắng!`,
+      );
+    }
   }
 
   // ==================== WIN CONDITIONS ====================
@@ -1893,8 +2604,11 @@ export class GameEngine {
       if (
         this.phase !== 'DAY_DISCUSSION' &&
         this.phase !== 'DAY_VOTE' &&
+        this.phase !== 'ONE_NIGHT_VOTE' &&
         this.phase !== 'DAY_TRIAL' &&
-        this.phase !== 'DAWN_RESULT'
+        this.phase !== 'DAWN_RESULT' &&
+        this.phase !== 'WEREWORDS_PLAY' &&
+        this.phase !== 'WEREWORDS_VOTE'
       ) {
         return { ok: false, error: 'Ban đêm cả làng phải giữ im lặng!' };
       }
@@ -1910,6 +2624,19 @@ export class GameEngine {
       timestamp: Date.now(),
     });
     if (this.publicMessages.length > 150) this.publicMessages.shift();
+
+    // Auto-detect exact secret word in Werewords Silent Chat (from Villager/Seer, not Mayor/Wolf)
+    if (
+      this.phase === 'WEREWORDS_PLAY' &&
+      this.werewordsWord &&
+      player.currentRole !== 'MAYOR' &&
+      !WOLF_ROLES.has(player.currentRole) &&
+      content.toLowerCase().includes(this.werewordsWord.toLowerCase())
+    ) {
+      this.handleWerewordsWordGuessed(`${player.name} đã đoán trúng`);
+      return { ok: true };
+    }
+
     this.emitUpdate();
     return { ok: true };
   }
@@ -2007,7 +2734,8 @@ export class GameEngine {
         if (!bg) return;
         const candidates = alive.filter(
           (p) =>
-            this.settings.allowConsecutiveProtect || p.id !== bg.lastProtectedId,
+            (this.settings.gameVariant !== 'NERF_4P' || p.id !== bg.id) &&
+            (this.settings.allowConsecutiveProtect || p.id !== bg.lastProtectedId),
         );
         const target = this.pickRandom(candidates) ?? alive[0];
         if (target) this.submitBodyguardAction(bg.id, target.id);
@@ -2015,10 +2743,35 @@ export class GameEngine {
       }
 
       case 'NIGHT_WOLF': {
+        if (this.settings.gameVariant === 'ONE_NIGHT') {
+          const wolfBots = this.players.filter(
+            (p) => p.isBot && WOLF_ROLES.has(p.originalRole) && !p.hasActedThisPhase,
+          );
+          if (wolfBots.length === 0) return;
+          const allWolves = this.players.filter((p) => WOLF_ROLES.has(p.originalRole));
+          if (allWolves.length === 1) {
+            this.submitOneNightWolfPeek(wolfBots[0].id, Math.floor(Math.random() * 3));
+          } else {
+            for (const w of wolfBots) {
+              this.confirmOneNightWolf(w.id);
+              if (this.phase !== 'NIGHT_WOLF') return;
+            }
+          }
+          return;
+        }
+
         const wolfBots = alive.filter(
           (p) => p.isBot && WOLF_ROLES.has(p.currentRole) && !p.hasActedThisPhase,
         );
         if (wolfBots.length === 0) return;
+
+        if (this.settings.gameVariant === 'NERF_4P' && this.roundNumber === 1) {
+          for (const w of wolfBots) {
+            this.confirmOneNightWolf(w.id);
+            if (this.phase !== 'NIGHT_WOLF') return;
+          }
+          return;
+        }
 
         if (this.wolvesBlockedTonight) {
           const anyHumanWolf = alive.some(
@@ -2072,9 +2825,16 @@ export class GameEngine {
       }
 
       case 'NIGHT_SEER': {
-        const seer = alive.find((p) => p.isBot && p.currentRole === 'SEER');
+        const seer =
+          this.settings.gameVariant === 'ONE_NIGHT'
+            ? this.players.find((p) => p.isBot && p.originalRole === 'SEER')
+            : alive.find((p) => p.isBot && p.currentRole === 'SEER');
         if (!seer) return;
         if (!seer.hasActedThisPhase) {
+          if (this.settings.gameVariant === 'ONE_NIGHT' && Math.random() < 0.5) {
+            this.submitOneNightSeerCenter(seer.id, 0, 1);
+            return;
+          }
           const checkedIds = new Set(seer.seerHistory.map((h) => h.targetId));
           const uninspected = alive.filter(
             (p) => p.id !== seer.id && !checkedIds.has(p.id),
@@ -2085,6 +2845,32 @@ export class GameEngine {
           if (target) this.submitSeerAction(seer.id, target.id);
         } else {
           this.finishSeerEarly(seer.id);
+        }
+        return;
+      }
+
+      case 'NIGHT_ROBBER': {
+        const robber = this.players.find(
+          (p) => p.isBot && p.originalRole === 'ROBBER',
+        );
+        if (!robber) return;
+        if (!robber.hasActedThisPhase) {
+          const target = this.pickRandom(this.players.filter((p) => p.id !== robber.id));
+          if (target) this.submitRobberAction(robber.id, target.id);
+        } else {
+          this.finishSeerEarly(robber.id);
+        }
+        return;
+      }
+
+      case 'NIGHT_TROUBLEMAKER': {
+        const tm = this.players.find(
+          (p) => p.isBot && p.originalRole === 'TROUBLEMAKER',
+        );
+        if (!tm || tm.hasActedThisPhase) return;
+        const others = shuffleArray(this.players.filter((p) => p.id !== tm.id));
+        if (others.length >= 2) {
+          this.submitTroublemakerAction(tm.id, others[0].id, others[1].id);
         }
         return;
       }
@@ -2155,25 +2941,66 @@ export class GameEngine {
         return;
       }
 
-      case 'DAY_VOTE': {
+      case 'DAY_VOTE':
+      case 'ONE_NIGHT_VOTE':
+      case 'WEREWORDS_VOTE': {
+        const mustVote = this.phase !== 'DAY_VOTE';
         const botVoters = alive.filter((p) => p.isBot && !p.hasActedThisPhase);
         for (const bot of botVoters) {
           const knownWolf = bot.seerHistory.find(
             (h) => h.isWolf && this.findPlayerById(h.targetId)?.isAlive,
           );
-          let targetId: string | 'SKIP' = 'SKIP';
+          let targetId: string | 'SKIP' = mustVote ? '' : 'SKIP';
 
           if (knownWolf) {
             targetId = knownWolf.targetId;
-          } else if (Math.random() < 0.8) {
+          } else if (mustVote || Math.random() < 0.8) {
             const pool = WOLF_ROLES.has(bot.currentRole)
               ? alive.filter((p) => !WOLF_ROLES.has(p.currentRole))
               : alive.filter((p) => p.id !== bot.id);
-            targetId = this.pickRandom(pool)?.id ?? 'SKIP';
+            targetId =
+              this.pickRandom(pool)?.id ??
+              this.pickRandom(alive.filter((p) => p.id !== bot.id))?.id ??
+              alive[0].id;
           }
 
           this.submitDayVote(bot.id, targetId);
-          if (this.phase !== 'DAY_VOTE') return;
+          if (
+            this.phase !== 'DAY_VOTE' &&
+            this.phase !== 'ONE_NIGHT_VOTE' &&
+            this.phase !== 'WEREWORDS_VOTE'
+          ) {
+            return;
+          }
+        }
+        return;
+      }
+
+      case 'WEREWORDS_WOLF_GUESS': {
+        const wolf = this.players.find(
+          (p) => p.isBot && WOLF_ROLES.has(p.currentRole),
+        );
+        if (!wolf) return;
+        const target =
+          this.pickRandom(this.players.filter((p) => p.id !== wolf.id)) ??
+          this.players[0];
+        if (target) this.submitWerewordsWolfGuess(wolf.id, target.id);
+        return;
+      }
+
+      case 'WEREWORDS_PLAY': {
+        if (this.botChatSentRound !== 1) {
+          this.botChatSentRound = 1;
+          const asker = alive.find(
+            (p) => p.isBot && p.currentRole !== 'MAYOR',
+          );
+          if (asker && this.settings.playMode === 'SILENT_CHAT') {
+            this.sendChatMessage(
+              asker.id,
+              'PUBLIC',
+              `Từ khóa chủ đề "${this.werewordsCategory}" có ăn được / cầm tay được không Thị Trưởng?`,
+            );
+          }
         }
         return;
       }
@@ -2202,21 +3029,27 @@ export class GameEngine {
 
   public getSnapshotForPlayer(viewerId: string | null): GameStateSnapshot {
     const viewer = viewerId ? this.findPlayerById(viewerId) : undefined;
+    const isOneNight = this.settings.gameVariant === 'ONE_NIGHT';
+    const isWerewords = this.settings.gameVariant === 'WEREWORDS';
     const isViewerWolf = Boolean(
-      viewer && WOLF_ROLES.has(viewer.currentRole) && this.phase !== 'LOBBY',
+      viewer &&
+        (isOneNight
+          ? WOLF_ROLES.has(viewer.originalRole)
+          : WOLF_ROLES.has(viewer.currentRole)) &&
+        this.phase !== 'LOBBY',
     );
     const isViewerDead = Boolean(viewer && !viewer.isAlive);
 
     const playersPublic = this.players.map((p) => {
-      // Wolves know who other wolves are!
+      // Wolves know who other wolves are! (In One Night, check originalRole until GAME_OVER)
       let visibleRole = p.revealedRole;
       if (
         !visibleRole &&
         isViewerWolf &&
-        WOLF_ROLES.has(p.currentRole) &&
+        WOLF_ROLES.has(isOneNight ? p.originalRole : p.currentRole) &&
         this.phase !== 'LOBBY'
       ) {
-        visibleRole = p.currentRole;
+        visibleRole = isOneNight ? p.originalRole : p.currentRole;
       }
 
       return {
@@ -2233,7 +3066,10 @@ export class GameEngine {
         diedAtPhase: p.diedAtPhase,
         hasActedThisPhase: p.hasActedThisPhase,
         votedTargetId:
-          this.phase === 'DAY_VOTE' || this.phase === 'DAY_TRIAL'
+          this.phase === 'DAY_VOTE' ||
+          this.phase === 'ONE_NIGHT_VOTE' ||
+          this.phase === 'WEREWORDS_VOTE' ||
+          this.phase === 'DAY_TRIAL'
             ? p.votedTargetId
             : null,
         trialVote:
@@ -2258,11 +3094,26 @@ export class GameEngine {
             }))
           : [];
 
+      const visibleCurrentRole =
+        isOneNight && this.phase !== 'GAME_OVER'
+          ? viewer.originalRole
+          : viewer.currentRole;
+      const visibleCurrentTeam =
+        isOneNight && this.phase !== 'GAME_OVER'
+          ? ROLES[viewer.originalRole].team
+          : viewer.currentTeam;
+
+      const knowsWereword =
+        isWerewords &&
+        (viewer.currentRole === 'MAYOR' ||
+          viewer.currentRole === 'SEER' ||
+          WOLF_ROLES.has(viewer.currentRole));
+
       privateState = {
         playerId: viewer.id,
         originalRole: viewer.originalRole,
-        currentRole: viewer.currentRole,
-        currentTeam: viewer.currentTeam,
+        currentRole: visibleCurrentRole,
+        currentTeam: visibleCurrentTeam,
         loverPartnerId: viewer.loverPartnerId,
         loverPartnerName: partner?.name ?? null,
         witchHealAvailable: viewer.witchHealAvailable,
@@ -2278,6 +3129,10 @@ export class GameEngine {
         drunkOptionsCount: this.drunkPool.length,
         isCursedConverted: viewer.isCursedConverted,
         toughGuyBittenNight: viewer.toughGuyBittenNight,
+        nerfSeerUsesLeft: viewer.nerfSeerUsesLeft,
+        nerfBodyguardSavesLeft: viewer.nerfBodyguardSavesLeft,
+        oneNightActionInfo: viewer.oneNightActionInfo,
+        werewordsSecretWord: knowsWereword ? this.werewordsWord : null,
       };
     }
 
@@ -2327,6 +3182,15 @@ export class GameEngine {
       winner: this.winner,
       winReason: this.winReason,
       endGameReveals,
+      oneNightCenterCards:
+        isOneNight && this.phase === 'GAME_OVER' ? this.oneNightCenterCards : null,
+      werewordsCategory: isWerewords ? this.werewordsCategory : null,
+      werewordsTokens: isWerewords ? this.werewordsTokens : [],
+      werewordsSecretWordRevealed:
+        isWerewords &&
+        (this.phase === 'WEREWORDS_WOLF_GUESS' || this.phase === 'GAME_OVER')
+          ? this.werewordsWord
+          : null,
       publicMessages: this.publicMessages,
       wolfMessages: isViewerWolf || this.phase === 'GAME_OVER' ? this.wolfMessages : [],
       ghostMessages: isViewerDead || this.phase === 'GAME_OVER' ? this.ghostMessages : [],

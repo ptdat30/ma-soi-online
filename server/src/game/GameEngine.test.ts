@@ -481,3 +481,181 @@ test('Wolf self-bite bluffs Witch into healing Wolf, and allowWolfSelfBite=false
     engine.dispose();
   }
 });
+
+test('ONE_NIGHT mode: 4 players get 7 cards, night swaps work, and single vote reveals center cards', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { engine, ids } = createJoinedEngine(['N1', 'N2', 'N3', 'N4'], {
+    WEREWOLF: 1,
+    VILLAGER: 3,
+  });
+  try {
+    engine.returnToLobby(ids[0]);
+    assert.equal(engine.setGameVariant(ids[0], 'ONE_NIGHT').ok, true);
+    assert.equal(engine.startGame(ids[0]).ok, true);
+    confirmAllRoles(engine, ids);
+
+    const initialRoleMap = getPlayersByRole(engine, ids);
+    let guard = 0;
+    while (guard++ < 15) {
+      const snap = engine.getSnapshotForPlayer(ids[0]);
+      if (snap.phase === 'DAY_DISCUSSION' || snap.phase === 'ONE_NIGHT_VOTE' || snap.phase === 'GAME_OVER') {
+        break;
+      }
+
+      if (snap.phase === 'NIGHT_WOLF') {
+        const wolves = initialRoleMap.get('WEREWOLF') ?? [];
+        if (wolves.length === 1) {
+          assert.equal(engine.submitOneNightWolfPeek(wolves[0], 0).ok, true);
+          t.mock.timers.tick(5100);
+        } else {
+          for (const wId of wolves) {
+            assert.equal(engine.confirmOneNightWolf(wId).ok, true);
+          }
+        }
+      } else if (snap.phase === 'NIGHT_SEER') {
+        const seerId = initialRoleMap.get('SEER')![0];
+        assert.equal(engine.submitOneNightSeerCenter(seerId, 0, 1).ok, true);
+        t.mock.timers.tick(5100);
+      } else if (snap.phase === 'NIGHT_ROBBER') {
+        const robberId = initialRoleMap.get('ROBBER')![0];
+        const targetId = ids.find((id) => id !== robberId)!;
+        assert.equal(engine.submitRobberAction(robberId, targetId).ok, true);
+        const robberSnap = engine.getSnapshotForPlayer(robberId);
+        assert.ok(robberSnap.privateState?.oneNightActionInfo);
+        t.mock.timers.tick(5100);
+      } else if (snap.phase === 'NIGHT_TROUBLEMAKER') {
+        const tmId = initialRoleMap.get('TROUBLEMAKER')![0];
+        const others = ids.filter((id) => id !== tmId);
+        assert.equal(engine.submitTroublemakerAction(tmId, others[0], others[1]).ok, true);
+        t.mock.timers.tick(5100);
+      } else {
+        throw new Error(`Unexpected ONE_NIGHT phase: ${snap.phase}`);
+      }
+    }
+
+    if (engine.getSnapshotForPlayer(ids[0]).phase === 'DAY_DISCUSSION') {
+      assert.equal(engine.hostAdvancePhase(ids[0]).ok, true);
+    }
+
+    const voteSnap = engine.getSnapshotForPlayer(ids[0]);
+    assert.equal(voteSnap.phase, 'ONE_NIGHT_VOTE');
+    assert.equal(voteSnap.oneNightCenterCards, null);
+
+    // Majority vote against ids[1]
+    assert.equal(engine.submitDayVote(ids[0], ids[1]).ok, true);
+    assert.equal(engine.submitDayVote(ids[1], ids[0]).ok, true);
+    assert.equal(engine.submitDayVote(ids[2], ids[1]).ok, true);
+    assert.equal(engine.submitDayVote(ids[3], ids[1]).ok, true);
+
+    const endSnap = engine.getSnapshotForPlayer(ids[0]);
+    assert.equal(endSnap.phase, 'GAME_OVER');
+    assert.equal(endSnap.oneNightCenterCards?.length, 3);
+    assert.ok(endSnap.winner);
+  } finally {
+    engine.dispose();
+    t.mock.timers.reset();
+  }
+});
+
+test('NERF_4P mode: Night 1 wolf cannot kill, Bodyguard no self-protect, Seer 1 use with skip', () => {
+  const { engine, ids } = createJoinedEngine(['R1', 'R2', 'R3', 'R4'], {
+    WEREWOLF: 1,
+    VILLAGER: 3,
+  });
+  try {
+    engine.returnToLobby(ids[0]);
+    assert.equal(engine.setGameVariant(ids[0], 'NERF_4P').ok, true);
+    assert.equal(engine.startGame(ids[0]).ok, true);
+    confirmAllRoles(engine, ids);
+
+    const roleMap = getPlayersByRole(engine, ids);
+    const wolfId = roleMap.get('WEREWOLF')![0];
+    const seerId = roleMap.get('SEER')![0];
+    const bgId = roleMap.get('BODYGUARD')![0];
+    const otherId = ids.find((id) => id !== bgId && id !== wolfId)!;
+
+    let guard = 0;
+    while (guard++ < 10) {
+      const phase = engine.getSnapshotForPlayer(ids[0]).phase;
+      if (phase === 'DAY_DISCUSSION' || phase === 'DAWN_RESULT') break;
+
+      if (phase === 'NIGHT_BODYGUARD') {
+        assert.equal(engine.submitBodyguardAction(bgId, bgId).ok, false);
+        assert.equal(engine.submitBodyguardAction(bgId, otherId).ok, true);
+      } else if (phase === 'NIGHT_WOLF') {
+        assert.equal(engine.confirmOneNightWolf(wolfId).ok, true);
+      } else if (phase === 'NIGHT_SEER') {
+        assert.equal(engine.getSnapshotForPlayer(seerId).privateState?.nerfSeerUsesLeft, 1);
+        assert.equal(engine.skipNerfSeer(seerId).ok, true);
+        assert.equal(engine.getSnapshotForPlayer(seerId).privateState?.nerfSeerUsesLeft, 1);
+      } else {
+        throw new Error(`Unexpected NERF_4P Night 1 phase: ${phase}`);
+      }
+    }
+
+    if (engine.getSnapshotForPlayer(ids[0]).phase === 'DAWN_RESULT') {
+      assert.equal(engine.hostAdvancePhase(ids[0]).ok, true);
+    }
+
+    // Day 1 starts with all 4 players alive
+    const daySnap = engine.getSnapshotForPlayer(ids[0]);
+    assert.equal(daySnap.phase, 'DAY_DISCUSSION');
+    assert.equal(daySnap.players.filter((p) => p.isAlive).length, 4);
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('WEREWORDS mode: Mayor revealed, secret word gated, chat guess triggers Wolf Seer guess', () => {
+  const { engine, ids } = createJoinedEngine(['W1', 'W2', 'W3', 'W4'], {
+    WEREWOLF: 1,
+    VILLAGER: 3,
+  });
+  try {
+    engine.returnToLobby(ids[0]);
+    assert.equal(engine.setGameVariant(ids[0], 'WEREWORDS').ok, true);
+    assert.equal(engine.startGame(ids[0]).ok, true);
+    confirmAllRoles(engine, ids);
+
+    const roleMap = getPlayersByRole(engine, ids);
+    const mayorId = roleMap.get('MAYOR')![0];
+    const seerId = roleMap.get('SEER')![0];
+    const wolfId = roleMap.get('WEREWOLF')![0];
+    const villagerId = roleMap.get('VILLAGER')![0];
+
+    const mayorSnap = engine.getSnapshotForPlayer(mayorId);
+    assert.equal(mayorSnap.phase, 'WEREWORDS_PLAY');
+    assert.ok(mayorSnap.werewordsCategory);
+    const secretWord = mayorSnap.privateState?.werewordsSecretWord;
+    assert.ok(secretWord);
+
+    // Seer & Wolf know the secret word; Villager does not
+    assert.equal(engine.getSnapshotForPlayer(seerId).privateState?.werewordsSecretWord, secretWord);
+    assert.equal(engine.getSnapshotForPlayer(wolfId).privateState?.werewordsSecretWord, secretWord);
+    assert.equal(engine.getSnapshotForPlayer(villagerId).privateState?.werewordsSecretWord, null);
+
+    // Mayor's role is publicly revealed
+    const mayorPublic = mayorSnap.players.find((p) => p.id === mayorId);
+    assert.equal(mayorPublic?.revealedRole, 'MAYOR');
+
+    // Mayor places a token
+    assert.equal(engine.submitWerewordsToken(mayorId, 'YES', 'Có phải đồ vật?').ok, true);
+    assert.equal(engine.getSnapshotForPlayer(villagerId).werewordsTokens.length, 1);
+
+    // Non-Mayor cannot place token
+    assert.equal(engine.submitWerewordsToken(villagerId, 'NO').ok, false);
+
+    // Villager guesses the exact secret word in public chat -> moves to WEREWORDS_WOLF_GUESS
+    assert.equal(engine.sendChatMessage(villagerId, 'PUBLIC', secretWord!).ok, true);
+    assert.equal(engine.getSnapshotForPlayer(wolfId).phase, 'WEREWORDS_WOLF_GUESS');
+
+    // Wolf correctly identifies Seer -> WEREWOLF team wins
+    assert.equal(engine.submitWerewordsWolfGuess(wolfId, seerId).ok, true);
+    const endSnap = engine.getSnapshotForPlayer(ids[0]);
+    assert.equal(endSnap.phase, 'GAME_OVER');
+    assert.equal(endSnap.winner, 'WEREWOLF');
+    assert.equal(endSnap.werewordsSecretWordRevealed, secretWord);
+  } finally {
+    engine.dispose();
+  }
+});

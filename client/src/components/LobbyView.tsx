@@ -23,20 +23,22 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  ROLE_LIST,
   ROLES,
   calculateBalanceScore,
   countTotalConfiguredPlayers,
+  getRolesForVariant,
 } from '../../../shared/src/roles';
 import {
+  GAME_VARIANTS,
   PRESET_STYLES,
   generateQuickSetup,
   getBalanceLabel,
 } from '../../../shared/src/presets';
-import { AtmosphereBackground } from './AtmosphereEffects';
+import { AtmosphereBackground, RoleArtwork } from './AtmosphereEffects';
 import type {
   GameSettings,
   GameStateSnapshot,
+  GameVariant,
   PlayMode,
   PresetStyle,
   RoleConfigMap,
@@ -50,6 +52,7 @@ interface LobbyViewProps {
   onUpdateSettings: (partial: Partial<GameSettings>) => Promise<{ ok: boolean }>;
   onApplyPreset: (style: PresetStyle, targetCount?: number) => Promise<{ ok: boolean }>;
   onSetPlayMode: (mode: PlayMode) => Promise<{ ok: boolean }>;
+  onSetGameVariant: (variant: GameVariant) => Promise<{ ok: boolean }>;
   onReorderSeats: (orderedIds: string[]) => Promise<{ ok: boolean }>;
   onShuffleSeats: () => Promise<{ ok: boolean }>;
   onKickPlayer: (targetId: string) => Promise<{ ok: boolean }>;
@@ -67,6 +70,7 @@ export function LobbyView({
   onUpdateSettings,
   onApplyPreset,
   onSetPlayMode,
+  onSetGameVariant,
   onReorderSeats,
   onShuffleSeats,
   onKickPlayer,
@@ -173,11 +177,16 @@ export function LobbyView({
     void onUpdateSettings({ roleConfig: nextConfig });
   };
 
+  const variant = gameState.settings.gameVariant;
+  const minPlayersRequired = variant === 'ONE_NIGHT' ? 3 : 4;
+  const expectedCardCount =
+    variant === 'ONE_NIGHT' ? gameState.players.length + 3 : gameState.players.length;
   const configuredCount = countTotalConfiguredPlayers(gameState.settings.roleConfig);
   const balanceScore = calculateBalanceScore(gameState.settings.roleConfig);
   const balanceLabel = getBalanceLabel(balanceScore);
-  const countMatches = configuredCount === gameState.players.length;
+  const countMatches = configuredCount === expectedCardCount;
   const quickRecommendation = generateQuickSetup(previewCount, selectedStyle);
+  const availableRoles = getRolesForVariant(variant);
 
   const clampedBalancePct = Math.max(
     4,
@@ -385,18 +394,30 @@ export function LobbyView({
                   >
                     +3 Bot
                   </button>
-                  {configuredCount > gameState.players.length ? (
+                  {gameState.players.length < 4 && (
+                    <button
+                      type="button"
+                      disabled={botBusy}
+                      onClick={() =>
+                        void handleBotAction(() => onAddBots(4 - gameState.players.length))
+                      }
+                      className="rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-40"
+                    >
+                      Đủ 4 người
+                    </button>
+                  )}
+                  {expectedCardCount > gameState.players.length && variant !== 'ONE_NIGHT' ? (
                     <button
                       type="button"
                       disabled={botBusy}
                       onClick={() =>
                         void handleBotAction(() =>
-                          onAddBots(configuredCount - gameState.players.length),
+                          onAddBots(expectedCardCount - gameState.players.length),
                         )
                       }
                       className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35 disabled:opacity-40"
                     >
-                      +Bot cho đủ {configuredCount} lá
+                      +Bot cho đủ {expectedCardCount} lá
                     </button>
                   ) : gameState.players.length < 7 ? (
                     <button
@@ -639,9 +660,47 @@ export function LobbyView({
             </div>
           </div>
 
-          {/* RIGHT COLUMN: Quick Setup Presets + Custom 17-Card Deck Builder */}
+          {/* RIGHT COLUMN: Game Variant Selector + Presets + Custom Deck Builder */}
           <div className="space-y-5 lg:col-span-7">
-            {/* Quick Setup Recommender */}
+            {/* 4 Game Variants Selector */}
+            <div className="rounded-2xl border border-rose-500/35 bg-gradient-to-br from-rose-950/30 via-slate-900/90 to-slate-900 p-4">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h2 className="text-sm font-bold text-rose-200">
+                  Chọn Thể Loại Ma Sói (Có chế độ tối ưu 4 người!)
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {GAME_VARIANTS.map((v) => {
+                  const active = variant === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void onSetGameVariant(v.id)}
+                      className={`rounded-xl border p-3 text-left transition-all ${
+                        active
+                          ? 'border-amber-400 bg-amber-500/15 text-white shadow-md shadow-amber-950/40'
+                          : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-rose-400/40'
+                      } ${!isHost ? 'cursor-default' : ''}`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-xs text-amber-200">{v.title}</span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200">
+                          {v.badge}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                        {v.summary}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Quick Setup Recommender (CLASSIC only) */}
+            {variant === 'CLASSIC' && (
             <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-slate-900/80 to-slate-900 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -735,13 +794,15 @@ export function LobbyView({
                 )}
               </div>
             </div>
+            )}
 
-            {/* Custom 17-Role Deck Builder */}
+            {/* Custom Deck Builder */}
             <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
                   <h2 className="text-sm font-semibold text-slate-100">
-                    Tùy Chỉnh Bộ Bài ({configuredCount}/{gameState.players.length} người)
+                    Bộ Bài ({configuredCount}/{expectedCardCount} lá
+                    {variant === 'ONE_NIGHT' ? ' gồm 3 lá giữa bàn' : ''})
                   </h2>
                   <p className="text-[11px] text-slate-400">
                     Điểm cân bằng hiện tại:{' '}
@@ -763,7 +824,7 @@ export function LobbyView({
                   <button
                     type="button"
                     onClick={() => void onStartGame()}
-                    disabled={!countMatches || gameState.players.length < 4}
+                    disabled={!countMatches || gameState.players.length < minPlayersRequired}
                     className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-rose-950/40 hover:from-rose-500 hover:to-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
                   >
                     <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
@@ -790,12 +851,14 @@ export function LobbyView({
 
               {!countMatches && (
                 <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
-                  Số lá bài ({configuredCount}) chưa khớp số người trong phòng ({gameState.players.length}).{' '}
-                  {isHost && gameState.players.length >= 4 && (
+                  Số lá bài ({configuredCount}) chưa khớp yêu cầu ({expectedCardCount} lá).{' '}
+                  {isHost && gameState.players.length >= minPlayersRequired && (
                     <button
                       type="button"
                       onClick={() =>
-                        void onApplyPreset(selectedStyle, gameState.players.length)
+                        variant === 'CLASSIC'
+                          ? void onApplyPreset(selectedStyle, gameState.players.length)
+                          : void onSetGameVariant(variant)
                       }
                       className="underline font-bold hover:text-white"
                     >
@@ -806,7 +869,7 @@ export function LobbyView({
               )}
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 max-h-[460px] overflow-y-auto pr-1">
-                {ROLE_LIST.map((role) => {
+                {availableRoles.map((role) => {
                   const count = gameState.settings.roleConfig[role.id] ?? 0;
                   const isWolf = role.team === 'WEREWOLF';
                   return (
@@ -820,11 +883,11 @@ export function LobbyView({
                           : 'border-slate-800/80 bg-slate-950/50 opacity-80'
                       }`}
                     >
-                      <img
-                        src={`/cards/${role.imageFile}`}
-                        alt={role.nameVi}
-                        className="h-14 w-10 shrink-0 rounded-md object-cover border border-slate-700"
-                        loading="lazy"
+                      <RoleArtwork
+                        imageFile={role.imageFile}
+                        roleId={role.id}
+                        nameVi={role.nameVi}
+                        className="h-14 w-10 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">

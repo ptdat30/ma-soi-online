@@ -3,8 +3,10 @@ import { io, type Socket } from 'socket.io-client';
 import type {
   GameSettings,
   GameStateSnapshot,
+  GameVariant,
   PlayMode,
   PresetStyle,
+  WerewordsTokenType,
 } from '../../../shared/src/types';
 
 interface AckResponse {
@@ -231,6 +233,7 @@ export function useSocket() {
     applyPreset: (style: PresetStyle, targetCount?: number) =>
       emitWithAck('lobby:applyPreset', { style, targetCount }),
     setPlayMode: (playMode: PlayMode) => emitWithAck('lobby:setPlayMode', playMode),
+    setGameVariant: (variant: GameVariant) => emitWithAck('lobby:setGameVariant', variant),
     reorderSeats: (orderedPlayerIds: string[]) =>
       emitWithAck('lobby:reorderSeats', orderedPlayerIds),
     shuffleSeats: () => emitWithAck('lobby:shuffleSeats'),
@@ -252,6 +255,20 @@ export function useSocket() {
     submitSeer: (targetId: string) =>
       emitWithAck< { targetId: string } >('action:seer', { targetId }),
     finishSeerEarly: () => emitFireAndForget('action:seerDone'),
+    confirmOneNightWolf: () => emitWithAck('action:oneNightWolfConfirm'),
+    submitOneNightWolfPeek: (centerIndex: number) =>
+      emitWithAck('action:oneNightWolfPeek', { centerIndex }),
+    submitOneNightSeerCenter: (indexA: number, indexB: number) =>
+      emitWithAck('action:oneNightSeerCenter', { indexA, indexB }),
+    skipNerfSeer: () => emitWithAck('action:skipNerfSeer'),
+    submitRobber: (targetId: string) => emitWithAck('action:robber', { targetId }),
+    submitTroublemaker: (targetAId: string, targetBId: string) =>
+      emitWithAck('action:troublemaker', { targetAId, targetBId }),
+    submitWerewordsToken: (type: WerewordsTokenType, questionNote?: string) =>
+      emitWithAck('action:werewordsToken', { type, questionNote }),
+    submitWerewordsGuessed: () => emitWithAck('action:werewordsGuessed'),
+    submitWerewordsWolfGuess: (targetId: string) =>
+      emitWithAck('action:werewordsWolfGuess', { targetId }),
     submitSpellcaster: (targetId: string) =>
       emitWithAck('action:spellcaster', { targetId }),
     submitDrunkPick: (cardIndex: number) =>

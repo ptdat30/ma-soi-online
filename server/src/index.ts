@@ -7,7 +7,13 @@ import express from 'express';
 import cors from 'cors';
 import QRCode from 'qrcode';
 import { Server } from 'socket.io';
-import type { GameSettings, PlayMode, PresetStyle } from '@masoi/shared';
+import type {
+  GameSettings,
+  GameVariant,
+  PlayMode,
+  PresetStyle,
+  WerewordsTokenType,
+} from '@masoi/shared';
 import { RoomManager } from './game/RoomManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -175,6 +181,12 @@ io.on('connection', (socket) => {
     ack?.(sess.engine.setPlayMode(sess.playerId, playMode));
   });
 
+  socket.on('lobby:setGameVariant', (variant: GameVariant, ack) => {
+    const sess = roomManager.getSocketSession(socket.id);
+    if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+    ack?.(sess.engine.setGameVariant(sess.playerId, variant));
+  });
+
   socket.on('lobby:reorderSeats', (orderedPlayerIds: string[], ack) => {
     const sess = roomManager.getSocketSession(socket.id);
     if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
@@ -284,6 +296,93 @@ io.on('connection', (socket) => {
     const sess = roomManager.getSocketSession(socket.id);
     sess?.engine.finishSeerEarly(sess.playerId);
   });
+
+  socket.on('action:oneNightWolfConfirm', (ack) => {
+    const sess = roomManager.getSocketSession(socket.id);
+    if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+    ack?.(sess.engine.confirmOneNightWolf(sess.playerId));
+  });
+
+  socket.on(
+    'action:oneNightWolfPeek',
+    (payload: { centerIndex: number }, ack) => {
+      const sess = roomManager.getSocketSession(socket.id);
+      if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+      ack?.(sess.engine.submitOneNightWolfPeek(sess.playerId, payload.centerIndex));
+    },
+  );
+
+  socket.on(
+    'action:oneNightSeerCenter',
+    (payload: { indexA: number; indexB: number }, ack) => {
+      const sess = roomManager.getSocketSession(socket.id);
+      if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+      ack?.(
+        sess.engine.submitOneNightSeerCenter(
+          sess.playerId,
+          payload.indexA,
+          payload.indexB,
+        ),
+      );
+    },
+  );
+
+  socket.on('action:skipNerfSeer', (ack) => {
+    const sess = roomManager.getSocketSession(socket.id);
+    if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+    ack?.(sess.engine.skipNerfSeer(sess.playerId));
+  });
+
+  socket.on('action:robber', (payload: { targetId: string }, ack) => {
+    const sess = roomManager.getSocketSession(socket.id);
+    if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+    ack?.(sess.engine.submitRobberAction(sess.playerId, payload.targetId));
+  });
+
+  socket.on(
+    'action:troublemaker',
+    (payload: { targetAId: string; targetBId: string }, ack) => {
+      const sess = roomManager.getSocketSession(socket.id);
+      if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+      ack?.(
+        sess.engine.submitTroublemakerAction(
+          sess.playerId,
+          payload.targetAId,
+          payload.targetBId,
+        ),
+      );
+    },
+  );
+
+  socket.on(
+    'action:werewordsToken',
+    (payload: { type: WerewordsTokenType; questionNote?: string }, ack) => {
+      const sess = roomManager.getSocketSession(socket.id);
+      if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+      ack?.(
+        sess.engine.submitWerewordsToken(
+          sess.playerId,
+          payload.type,
+          payload.questionNote,
+        ),
+      );
+    },
+  );
+
+  socket.on('action:werewordsGuessed', (ack) => {
+    const sess = roomManager.getSocketSession(socket.id);
+    if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+    ack?.(sess.engine.submitWerewordsGuessed(sess.playerId));
+  });
+
+  socket.on(
+    'action:werewordsWolfGuess',
+    (payload: { targetId: string }, ack) => {
+      const sess = roomManager.getSocketSession(socket.id);
+      if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+      ack?.(sess.engine.submitWerewordsWolfGuess(sess.playerId, payload.targetId));
+    },
+  );
 
   socket.on('action:spellcaster', (payload: { targetId: string }, ack) => {
     const sess = roomManager.getSocketSession(socket.id);

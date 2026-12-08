@@ -15,7 +15,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { ROLES, WOLF_ROLES } from '../../../shared/src/roles';
-import type { GameStateSnapshot } from '../../../shared/src/types';
+import type { GameStateSnapshot, WerewordsTokenType } from '../../../shared/src/types';
 import { useNarratorVoice } from '../hooks/useNarratorVoice';
 import { ActionPanel } from './ActionPanel';
 import { ChatPanel } from './ChatPanel';
@@ -38,6 +38,15 @@ interface GameViewProps {
   onSubmitWitch: (healId: string | null, killId: string | null) => Promise<{ ok: boolean }>;
   onSubmitSeer: (t: string) => Promise<{ ok: boolean }>;
   onFinishSeerEarly: () => void;
+  onConfirmOneNightWolf: () => Promise<{ ok: boolean }>;
+  onSubmitOneNightWolfPeek: (centerIndex: number) => Promise<{ ok: boolean }>;
+  onSubmitOneNightSeerCenter: (indexA: number, indexB: number) => Promise<{ ok: boolean }>;
+  onSkipNerfSeer: () => Promise<{ ok: boolean }>;
+  onSubmitRobber: (targetId: string) => Promise<{ ok: boolean }>;
+  onSubmitTroublemaker: (targetAId: string, targetBId: string) => Promise<{ ok: boolean }>;
+  onSubmitWerewordsToken: (type: WerewordsTokenType, note?: string) => Promise<{ ok: boolean }>;
+  onSubmitWerewordsGuessed: () => Promise<{ ok: boolean }>;
+  onSubmitWerewordsWolfGuess: (targetId: string) => Promise<{ ok: boolean }>;
   onSubmitSpellcaster: (t: string) => Promise<{ ok: boolean }>;
   onSubmitDrunkPick: (idx: number) => Promise<{ ok: boolean }>;
   onSubmitHunterShot: (t: string | null) => Promise<{ ok: boolean }>;
@@ -100,6 +109,10 @@ export function GameView(props: GameViewProps) {
         return `Đêm ${gameState.roundNumber} • Phù Thuỷ`;
       case 'NIGHT_SEER':
         return `Đêm ${gameState.roundNumber} • Tiên Tri`;
+      case 'NIGHT_ROBBER':
+        return 'Một Đêm • Kẻ Trộm';
+      case 'NIGHT_TROUBLEMAKER':
+        return 'Một Đêm • Kẻ Phá Rối';
       case 'NIGHT_SPELLCASTER':
         return `Đêm ${gameState.roundNumber} • Người Phù Phép`;
       case 'NIGHT_DRUNK':
@@ -109,11 +122,21 @@ export function GameView(props: GameViewProps) {
       case 'HUNTER_SHOT':
         return 'Thợ Săn Nổ Súng';
       case 'DAY_DISCUSSION':
-        return `Thảo Luận • Ngày ${gameState.roundNumber}`;
+        return gameState.settings.gameVariant === 'ONE_NIGHT'
+          ? 'Một Đêm • Tranh Luận'
+          : `Thảo Luận • Ngày ${gameState.roundNumber}`;
       case 'DAY_VOTE':
         return `Bỏ Phiếu • Ngày ${gameState.roundNumber}`;
+      case 'ONE_NIGHT_VOTE':
+        return 'Một Đêm • Bỏ Phiếu Quyết Định';
       case 'DAY_TRIAL':
         return `Xét Xử • Ngày ${gameState.roundNumber}`;
+      case 'WEREWORDS_PLAY':
+        return 'Ma Sói Đoán Từ • Hỏi Đáp';
+      case 'WEREWORDS_WOLF_GUESS':
+        return 'Ma Sói Đoán Từ • Chỉ Điểm Tiên Tri';
+      case 'WEREWORDS_VOTE':
+        return 'Ma Sói Đoán Từ • Truy Tìm Sói';
       case 'GAME_OVER':
         return 'Kết Thúc Ván Đấu';
       default:
@@ -293,6 +316,7 @@ export function GameView(props: GameViewProps) {
                   <div className="mt-3 flex flex-col sm:flex-row items-center sm:items-start gap-3 rounded-xl border border-amber-500/30 bg-slate-950/85 p-3">
                     <FlipRoleCard
                       imageFile={myRoleDef.imageFile}
+                      roleId={myRoleDef.id}
                       nameVi={myRoleDef.nameVi}
                       isFlipped={peekCard}
                       onToggle={() => setPeekCard((v) => !v)}
@@ -304,6 +328,16 @@ export function GameView(props: GameViewProps) {
                       <p className="text-[11px] text-slate-300 leading-relaxed">
                         {myRoleDef.descriptionVi}
                       </p>
+                      {priv.werewordsSecretWord && (
+                        <p className="pt-1 font-bold text-amber-300">
+                          🔑 Từ khóa bí mật: <span className="underline">{priv.werewordsSecretWord}</span>
+                        </p>
+                      )}
+                      {priv.oneNightActionInfo && (
+                        <p className="pt-1 text-[11px] font-semibold text-emerald-300">
+                          🌙 {priv.oneNightActionInfo}
+                        </p>
+                      )}
                       {priv.loverPartnerName && (
                         <p className="pt-1 font-semibold text-pink-300 flex items-center gap-1">
                           <Heart className="h-3.5 w-3.5 fill-pink-400" strokeWidth={1.5} />
@@ -445,6 +479,15 @@ export function GameView(props: GameViewProps) {
               onSubmitWitch={props.onSubmitWitch}
               onSubmitSeer={props.onSubmitSeer}
               onFinishSeerEarly={props.onFinishSeerEarly}
+              onConfirmOneNightWolf={props.onConfirmOneNightWolf}
+              onSubmitOneNightWolfPeek={props.onSubmitOneNightWolfPeek}
+              onSubmitOneNightSeerCenter={props.onSubmitOneNightSeerCenter}
+              onSkipNerfSeer={props.onSkipNerfSeer}
+              onSubmitRobber={props.onSubmitRobber}
+              onSubmitTroublemaker={props.onSubmitTroublemaker}
+              onSubmitWerewordsToken={props.onSubmitWerewordsToken}
+              onSubmitWerewordsGuessed={props.onSubmitWerewordsGuessed}
+              onSubmitWerewordsWolfGuess={props.onSubmitWerewordsWolfGuess}
               onSubmitSpellcaster={props.onSubmitSpellcaster}
               onSubmitDrunkPick={props.onSubmitDrunkPick}
               onSubmitHunterShot={props.onSubmitHunterShot}

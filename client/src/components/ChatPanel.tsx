@@ -252,8 +252,11 @@ export function ChatPanel({ gameState, playerId, onSendChat }: ChatPanelProps) {
     return (
       gameState.phase === 'DAY_DISCUSSION' ||
       gameState.phase === 'DAY_VOTE' ||
+      gameState.phase === 'ONE_NIGHT_VOTE' ||
       gameState.phase === 'DAY_TRIAL' ||
-      gameState.phase === 'DAWN_RESULT'
+      gameState.phase === 'DAWN_RESULT' ||
+      gameState.phase === 'WEREWORDS_PLAY' ||
+      gameState.phase === 'WEREWORDS_VOTE'
     );
   })();
 

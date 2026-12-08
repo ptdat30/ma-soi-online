@@ -1,7 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Moon, Sun, Skull, Crosshair, Scale, Trophy } from 'lucide-react';
-import type { GamePhase } from '../../../shared/src/types';
+import {
+  Moon,
+  Sun,
+  Skull,
+  Crosshair,
+  Scale,
+  Trophy,
+  VenetianMask,
+  Shuffle,
+  Meh,
+  Crown,
+  Sparkles,
+} from 'lucide-react';
+import type { GamePhase, RoleId } from '../../../shared/src/types';
 
 interface AtmosphereBackgroundProps {
   mode: 'NIGHT' | 'DAY' | 'BLOOD' | 'LOBBY';
@@ -87,6 +99,8 @@ export function PhaseTransitionSplash({
     if (phase === 'DAWN_RESULT') return `DAWN_${roundNumber}`;
     if (phase === 'HUNTER_SHOT') return `HUNTER_${roundNumber}`;
     if (phase === 'DAY_TRIAL') return `TRIAL_${roundNumber}`;
+    if (phase === 'WEREWORDS_PLAY') return `WW_PLAY`;
+    if (phase === 'WEREWORDS_WOLF_GUESS') return `WW_GUESS`;
     if (phase === 'GAME_OVER') return `GAMEOVER`;
     return null;
   }, [phase, roundNumber]);
@@ -143,6 +157,22 @@ export function PhaseTransitionSplash({
         glow: 'from-amber-950/90 via-slate-950/95 to-black border-amber-500/60 text-amber-100',
       };
     }
+    if (visibleKey === 'WW_PLAY') {
+      return {
+        title: 'MA SÓI ĐOÁN TỪ',
+        subtitle: '4 phút đặt câu hỏi Có / Không để tìm ra từ khóa bí mật!',
+        icon: <Sparkles className="h-12 w-12 text-amber-300" strokeWidth={1.5} />,
+        glow: 'from-amber-950/90 via-slate-950/95 to-indigo-950/90 border-amber-400/60 text-amber-100',
+      };
+    }
+    if (visibleKey === 'WW_GUESS') {
+      return {
+        title: 'ĐOÁN TRÚNG TỪ KHÓA!',
+        subtitle: 'Ma Sói có 1 cơ hội chỉ mặt Tiên Tri để lật kèo!',
+        icon: <Crosshair className="h-12 w-12 text-rose-400" strokeWidth={1.5} />,
+        glow: 'from-rose-950/90 via-slate-950/95 to-black border-rose-500 text-rose-100',
+      };
+    }
     if (visibleKey === 'GAMEOVER') {
       return {
         title: 'HẠ MÀN ĐỊNH MỆNH',
@@ -189,8 +219,63 @@ export function PhaseTransitionSplash({
   );
 }
 
+interface RoleArtworkProps {
+  imageFile: string | null;
+  roleId?: RoleId;
+  nameVi: string;
+  className?: string;
+}
+
+export function RoleArtwork({
+  imageFile,
+  roleId,
+  nameVi,
+  className = 'h-14 w-10',
+}: RoleArtworkProps) {
+  if (imageFile) {
+    return (
+      <img
+        src={`/cards/${imageFile}`}
+        alt={nameVi}
+        className={`${className} rounded-lg object-cover border border-slate-700`}
+        loading="lazy"
+      />
+    );
+  }
+
+  const palette =
+    roleId === 'ROBBER'
+      ? 'from-emerald-900 via-slate-900 to-black border-emerald-500/50 text-emerald-300'
+      : roleId === 'TROUBLEMAKER'
+        ? 'from-fuchsia-900 via-slate-900 to-black border-fuchsia-500/50 text-fuchsia-300'
+        : roleId === 'TANNER'
+          ? 'from-amber-900 via-stone-900 to-black border-amber-500/50 text-amber-300'
+          : 'from-sky-900 via-slate-900 to-black border-sky-400/50 text-sky-300';
+
+  const Icon =
+    roleId === 'ROBBER'
+      ? VenetianMask
+      : roleId === 'TROUBLEMAKER'
+        ? Shuffle
+        : roleId === 'TANNER'
+          ? Meh
+          : Crown;
+
+  return (
+    <div
+      className={`${className} flex flex-col items-center justify-center rounded-lg border bg-gradient-to-b p-1 text-center shadow-inner ${palette}`}
+    >
+      <Icon className="h-5 w-5 shrink-0" strokeWidth={1.5} />
+      <span className="mt-1 line-clamp-2 text-[9px] font-bold leading-tight text-white/90">
+        {nameVi}
+      </span>
+    </div>
+  );
+}
+
 interface FlipRoleCardProps {
-  imageFile: string;
+  imageFile: string | null;
+  roleId?: RoleId;
   nameVi: string;
   isFlipped: boolean;
   onToggle: () => void;
@@ -198,6 +283,7 @@ interface FlipRoleCardProps {
 
 export function FlipRoleCard({
   imageFile,
+  roleId,
   nameVi,
   isFlipped,
   onToggle,
@@ -230,10 +316,11 @@ export function FlipRoleCard({
           style={{ transform: 'rotateY(180deg)' }}
           className="backface-hidden absolute inset-0 overflow-hidden rounded-xl border-2 border-amber-400/70 shadow-2xl shadow-amber-900/40"
         >
-          <img
-            src={`/cards/${imageFile}`}
-            alt={nameVi}
-            className="h-full w-full object-cover"
+          <RoleArtwork
+            imageFile={imageFile}
+            roleId={roleId}
+            nameVi={nameVi}
+            className="h-full w-full"
           />
         </div>
       </motion.div>

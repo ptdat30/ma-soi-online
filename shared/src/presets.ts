@@ -1,5 +1,103 @@
 import { ROLES, calculateBalanceScore } from './roles.js';
-import type { PresetStyle, RoleConfigMap, RoleId } from './types.js';
+import type { GameVariant, PresetStyle, RoleConfigMap, RoleId } from './types.js';
+
+export interface GameVariantInfo {
+  id: GameVariant;
+  title: string;
+  badge: string;
+  minPlayers: number;
+  summary: string;
+}
+
+export const GAME_VARIANTS: ReadonlyArray<GameVariantInfo> = [
+  {
+    id: 'CLASSIC',
+    title: 'Ma Sói Truyền Thống',
+    badge: '🐺 17 Lá THEKAS',
+    minPlayers: 5,
+    summary: 'Nhiều đêm đi săn kinh điển với đầy đủ 17 lá bài chức năng. Phù hợp nhất từ 5–24 người.',
+  },
+  {
+    id: 'ONE_NIGHT',
+    title: 'Ma Sói Một Đêm',
+    badge: '🌙 Tối Ưu 4 Người',
+    minPlayers: 3,
+    summary: 'Chỉ 1 đêm duy nhất (N+3 lá bài, 3 lá giữa bàn). Không ai chết đêm, tráo bài đầy bất ngờ & 1 lần vote!',
+  },
+  {
+    id: 'NERF_4P',
+    title: 'Truyền Thống Bản Nerf',
+    badge: '⚖️ Cân Bằng 4 Người',
+    minPlayers: 4,
+    summary: 'Chơi nhiều đêm cho nhóm 4–6 người: Đêm 1 Sói không giết, Tiên Tri soi 1 lần, Bảo Vệ tối đa 1 lần (không tự cứu), Phù Thuỷ bỏ độc.',
+  },
+  {
+    id: 'WEREWORDS',
+    title: 'Ma Sói Đoán Từ',
+    badge: '🔤 Werewords 4+',
+    minPlayers: 4,
+    summary: 'Hỏi đáp Có/Không tìm từ khóa trong 4 phút! Đoán trúng -> Sói chỉ Tiên Tri để lật kèo; hết giờ -> Dân vote tìm Sói.',
+  },
+];
+
+export function generateVariantDefaultDeck(
+  rawPlayers: number,
+  variant: GameVariant,
+  style: PresetStyle = 'BALANCED',
+): RoleConfigMap {
+  const playerCount = Math.max(3, Math.min(24, Math.round(rawPlayers)));
+
+  if (variant === 'ONE_NIGHT') {
+    const totalCards = playerCount + 3;
+    const config: RoleConfigMap = {
+      WEREWOLF: playerCount >= 8 ? 3 : 2,
+      SEER: 1,
+      ROBBER: 1,
+      TROUBLEMAKER: 1,
+    };
+    if (playerCount >= 4) {
+      config.TANNER = 1;
+    }
+    const used = Object.values(config).reduce((s, n) => s + (n ?? 0), 0);
+    const villagers = Math.max(0, totalCards - used);
+    if (villagers > 0) config.VILLAGER = villagers;
+    return config;
+  }
+
+  if (variant === 'NERF_4P') {
+    const config: RoleConfigMap = {
+      WEREWOLF: playerCount >= 7 ? 2 : 1,
+      SEER: 1,
+      BODYGUARD: 1,
+    };
+    if (playerCount >= 5) {
+      config.TANNER = 1;
+    }
+    if (playerCount >= 6) {
+      config.WITCH = 1;
+    }
+    if (playerCount >= 7) {
+      config.HUNTER = 1;
+    }
+    const used = Object.values(config).reduce((s, n) => s + (n ?? 0), 0);
+    const villagers = Math.max(0, playerCount - used);
+    if (villagers > 0) config.VILLAGER = villagers;
+    return config;
+  }
+
+  if (variant === 'WEREWORDS') {
+    const wolves = playerCount >= 8 ? 2 : 1;
+    const villagers = Math.max(1, playerCount - 2 - wolves);
+    return {
+      MAYOR: 1,
+      WEREWOLF: wolves,
+      SEER: 1,
+      VILLAGER: villagers,
+    };
+  }
+
+  return generateQuickSetup(playerCount, style).roleConfig;
+}
 
 export interface QuickSetupRecommendation {
   playerCount: number;
