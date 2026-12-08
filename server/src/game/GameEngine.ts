@@ -76,6 +76,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   voteSeconds: 40,
   allowConsecutiveProtect: false,
   revealRoleOnDeath: true,
+  hideRoleWhenBittenByWolf: false,
   enableVoiceNarration: true,
 };
 
@@ -532,6 +533,9 @@ export class GameEngine {
     }
     if (typeof partial.revealRoleOnDeath === 'boolean') {
       this.settings.revealRoleOnDeath = partial.revealRoleOnDeath;
+    }
+    if (typeof partial.hideRoleWhenBittenByWolf === 'boolean') {
+      this.settings.hideRoleWhenBittenByWolf = partial.hideRoleWhenBittenByWolf;
     }
     if (typeof partial.enableVoiceNarration === 'boolean') {
       this.settings.enableVoiceNarration = partial.enableVoiceNarration;
@@ -1240,12 +1244,14 @@ export class GameEngine {
     reason: string,
     diedPhaseLabel: string,
     deadList: Array<{ player: InternalPlayer; reason: string }>,
+    isWolfBite = false,
   ): void {
     if (!player.isAlive) return;
     player.isAlive = false;
     player.deathReason = reason;
     player.diedAtPhase = diedPhaseLabel;
-    if (this.settings.revealRoleOnDeath) {
+    const shouldHideByWolf = isWolfBite && this.settings.hideRoleWhenBittenByWolf;
+    if (this.settings.revealRoleOnDeath && !shouldHideByWolf) {
       player.revealedRole = player.currentRole;
     }
     deadList.push({ player, reason });
@@ -1304,7 +1310,7 @@ export class GameEngine {
       if (target.currentRole === 'DISEASED') {
         this.wolvesBlockedNextNight = true;
       }
-      this.killPlayer(target, 'Bị Ma Sói cắn', phaseLabel, deadTonight);
+      this.killPlayer(target, 'Bị Ma Sói cắn', phaseLabel, deadTonight, true);
     }
 
     // 2. Resolve Witch poison (Bodyguard protects against night kills per card text)
@@ -1328,9 +1334,12 @@ export class GameEngine {
       ) {
         this.killPlayer(
           p,
-          'Vết thương từ đêm trước bộc phát (Người Cứng Cỏi)',
+          this.settings.hideRoleWhenBittenByWolf
+            ? 'Bị Ma Sói cắn (vết thương từ đêm trước)'
+            : 'Vết thương từ đêm trước bộc phát (Người Cứng Cỏi)',
           phaseLabel,
           deadTonight,
+          true,
         );
       }
     }

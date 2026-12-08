@@ -381,3 +381,61 @@ test('Host can add bots, remove bots, and start a full bot-assisted game', () =>
 
   engine.dispose();
 });
+
+test('hideRoleWhenBittenByWolf hides role on wolf bite while still revealing on day lynch', () => {
+  const { engine, ids } = createJoinedEngine(
+    ['H1', 'H2', 'H3', 'H4', 'H5'],
+    {
+      WEREWOLF: 1,
+      SEER: 1,
+      VILLAGER: 3,
+    },
+  );
+  try {
+    // Return to lobby to enable hideRoleWhenBittenByWolf and restart cleanly
+    engine.returnToLobby(ids[0]);
+    assert.equal(
+      engine.updateSettings(ids[0], {
+        revealRoleOnDeath: true,
+        hideRoleWhenBittenByWolf: true,
+      }).ok,
+      true,
+    );
+    assert.equal(engine.startGame(ids[0]).ok, true);
+
+    const roleMap = getPlayersByRole(engine, ids);
+    const wolfId = roleMap.get('WEREWOLF')![0];
+    const seerId = roleMap.get('SEER')![0];
+    const villagers = roleMap.get('VILLAGER')!;
+
+    confirmAllRoles(engine, ids);
+
+    // Night 1: Wolf bites Seer, then Seer finishes night action -> Dawn resolves
+    engine.submitWolfAction(wolfId, seerId, null, true);
+    engine.submitSeerAction(seerId, wolfId);
+    engine.finishSeerEarly(seerId);
+
+    const seerPublic = engine
+      .getSnapshotForPlayer(villagers[0])
+      .players.find((p) => p.id === seerId);
+    assert.equal(seerPublic?.isAlive, false);
+    assert.equal(seerPublic?.revealedRole, null);
+
+    // Day 1: Skip discussion and lynch Villagers[0] -> role MUST be revealed!
+    engine.hostAdvancePhase(ids[0]);
+    engine.hostAdvancePhase(ids[0]);
+    for (const id of [wolfId, ...villagers]) {
+      engine.submitDayVote(id, villagers[0]);
+    }
+    for (const id of [wolfId, villagers[1], villagers[2]]) {
+      engine.submitTrialVote(id, 'HANG');
+    }
+    const lynchedPublic = engine
+      .getSnapshotForPlayer(villagers[1])
+      .players.find((p) => p.id === villagers[0]);
+    assert.equal(lynchedPublic?.isAlive, false);
+    assert.equal(lynchedPublic?.revealedRole, 'VILLAGER');
+  } finally {
+    engine.dispose();
+  }
+});

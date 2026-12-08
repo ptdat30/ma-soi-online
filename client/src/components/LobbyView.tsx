@@ -583,6 +583,29 @@ export function LobbyView({
                   />
                 </label>
 
+                <label
+                  className={`flex items-center justify-between rounded-lg bg-slate-950/60 px-3 py-2 ${
+                    gameState.settings.revealRoleOnDeath
+                      ? 'cursor-pointer'
+                      : 'opacity-50 cursor-not-allowed'
+                  }`}
+                >
+                  <span className="text-slate-300">
+                    Giấu vai trò khi bị Ma Sói cắn chết
+                  </span>
+                  <input
+                    type="checkbox"
+                    disabled={!isHost || !gameState.settings.revealRoleOnDeath}
+                    checked={gameState.settings.hideRoleWhenBittenByWolf}
+                    onChange={(e) =>
+                      void onUpdateSettings({
+                        hideRoleWhenBittenByWolf: e.target.checked,
+                      })
+                    }
+                    className="accent-amber-400"
+                  />
+                </label>
+
                 <label className="flex items-center justify-between rounded-lg bg-slate-950/60 px-3 py-2 cursor-pointer">
                   <span className="text-slate-300">
                     Cho phép Bảo Vệ giữ 1 người 2 đêm liên tiếp
