@@ -75,6 +75,7 @@ export interface GameSettings {
   allowConsecutiveProtect: boolean;
   revealRoleOnDeath: boolean;
   hideRoleWhenBittenByWolf: boolean;
+  allowWolfSelfBite: boolean;
   enableVoiceNarration: boolean;
 }
 

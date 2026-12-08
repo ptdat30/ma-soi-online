@@ -77,6 +77,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   allowConsecutiveProtect: false,
   revealRoleOnDeath: true,
   hideRoleWhenBittenByWolf: false,
+  allowWolfSelfBite: true,
   enableVoiceNarration: true,
 };
 
@@ -536,6 +537,9 @@ export class GameEngine {
     }
     if (typeof partial.hideRoleWhenBittenByWolf === 'boolean') {
       this.settings.hideRoleWhenBittenByWolf = partial.hideRoleWhenBittenByWolf;
+    }
+    if (typeof partial.allowWolfSelfBite === 'boolean') {
+      this.settings.allowWolfSelfBite = partial.allowWolfSelfBite;
     }
     if (typeof partial.enableVoiceNarration === 'boolean') {
       this.settings.enableVoiceNarration = partial.enableVoiceNarration;
@@ -1009,6 +1013,9 @@ export class GameEngine {
     if (!primary?.isAlive) {
       return { ok: false, error: 'Mục tiêu chính không hợp lệ.' };
     }
+    if (!this.settings.allowWolfSelfBite && WOLF_ROLES.has(primary.currentRole)) {
+      return { ok: false, error: 'Phòng này đang tắt chế độ Sói tự cắn Sói.' };
+    }
 
     let validSecondary: string | null = null;
     if (secondaryId) {
@@ -1018,6 +1025,9 @@ export class GameEngine {
       const sec = this.findPlayerById(secondaryId);
       if (!sec?.isAlive || !this.areAliveSeatsAdjacent(primaryId, secondaryId)) {
         return { ok: false, error: 'Người thứ 2 phải ngồi kề bên mục tiêu đầu tiên!' };
+      }
+      if (!this.settings.allowWolfSelfBite && WOLF_ROLES.has(sec.currentRole)) {
+        return { ok: false, error: 'Phòng này đang tắt chế độ Sói tự cắn Sói.' };
       }
       validSecondary = secondaryId;
     }

@@ -290,6 +290,12 @@ export function ActionPanel({
           </div>
         </div>
 
+        <p className="rounded-lg border border-rose-500/25 bg-rose-950/40 px-3 py-1.5 text-[11px] text-rose-200/90">
+          {gameState.settings.allowWolfSelfBite
+            ? '🎭 Mẹo chiến thuật: Bầy Sói có thể tự cắn chính mình hoặc đồng đội 🐺 để lừa Phù Thuỷ / Bảo Vệ dùng quyền cứu!'
+            : 'Phòng này chỉ cho phép cắn phe Dân (đang tắt tự cắn Sói).'}
+        </p>
+
         {/* Live Pack Votes */}
         {Object.keys(gameState.wolfTargetVotes).length > 0 && (
           <div className="rounded-xl bg-slate-950/70 px-3 py-2 text-[11px] text-rose-200 space-y-1">
@@ -316,24 +322,32 @@ export function ActionPanel({
           {alivePlayers.map((p) => {
             const isPrimary = wolfPrimary === p.id;
             const isSecondary = wolfSecondary === p.id;
-            const canPickAsSecondary =
-              isBigBadWolfAlive && wolfPrimary !== null && adjacentToPrimary.has(p.id);
             const isFellowWolf = WOLF_ROLES.has(p.revealedRole ?? 'VILLAGER');
+            const blockedSelfBite = !gameState.settings.allowWolfSelfBite && isFellowWolf;
+            const canPickAsSecondary =
+              !blockedSelfBite &&
+              isBigBadWolfAlive &&
+              wolfPrimary !== null &&
+              adjacentToPrimary.has(p.id);
 
             return (
               <div key={p.id} className="flex flex-col gap-1">
                 <button
                   type="button"
+                  disabled={blockedSelfBite}
                   onClick={() => handleSelectPrimary(p.id)}
-                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all disabled:opacity-35 disabled:cursor-not-allowed ${
                     isPrimary
                       ? 'border-rose-400 bg-rose-600/40 text-white'
                       : isSecondary
                         ? 'border-amber-400 bg-amber-600/30 text-amber-100'
-                        : 'border-slate-700 bg-slate-900/80 text-slate-200 hover:border-rose-400/60'
+                        : isFellowWolf
+                          ? 'border-rose-900/70 bg-rose-950/40 text-rose-200 hover:border-rose-400/70'
+                          : 'border-slate-700 bg-slate-900/80 text-slate-200 hover:border-rose-400/60'
                   }`}
                 >
-                  {p.seatIndex + 1}. {p.name} {isFellowWolf ? '🐺' : ''}
+                  {p.seatIndex + 1}. {p.name}{' '}
+                  {p.id === playerId ? '(Bạn 🐺)' : isFellowWolf ? '(Sói 🐺)' : ''}
                 </button>
                 {canPickAsSecondary && (
                   <button

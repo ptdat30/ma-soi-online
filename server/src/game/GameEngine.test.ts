@@ -439,3 +439,45 @@ test('hideRoleWhenBittenByWolf hides role on wolf bite while still revealing on 
     engine.dispose();
   }
 });
+
+test('Wolf self-bite bluffs Witch into healing Wolf, and allowWolfSelfBite=false blocks it', () => {
+  const { engine, ids } = createJoinedEngine(
+    ['W1', 'W2', 'W3', 'W4', 'W5'],
+    {
+      WEREWOLF: 1,
+      WITCH: 1,
+      VILLAGER: 3,
+    },
+  );
+  try {
+    const roleMap = getPlayersByRole(engine, ids);
+    const wolfId = roleMap.get('WEREWOLF')![0];
+    const witchId = roleMap.get('WITCH')![0];
+
+    confirmAllRoles(engine, ids);
+    assert.equal(engine.getSnapshotForPlayer(wolfId).phase, 'NIGHT_WOLF');
+
+    // Wolf bites itself to bait Witch heal!
+    assert.equal(engine.submitWolfAction(wolfId, wolfId, null, true).ok, true);
+    assert.equal(engine.getSnapshotForPlayer(witchId).phase, 'NIGHT_WITCH');
+
+    const witchSnap = engine.getSnapshotForPlayer(witchId);
+    assert.equal(witchSnap.privateState?.wolfAttackedTargetsTonight.length, 1);
+    assert.equal(witchSnap.privateState?.wolfAttackedTargetsTonight[0].id, wolfId);
+
+    // Witch falls for the bluff and heals the Wolf
+    assert.equal(engine.submitWitchAction(witchId, wolfId, null).ok, true);
+    assert.equal(engine.findPlayerById(wolfId)?.isAlive, true);
+    assert.equal(engine.getSnapshotForPlayer(witchId).privateState?.witchHealAvailable, false);
+
+    // Now test allowWolfSelfBite: false
+    engine.returnToLobby(ids[0]);
+    engine.updateSettings(ids[0], { allowWolfSelfBite: false });
+    engine.startGame(ids[0]);
+    confirmAllRoles(engine, ids);
+    const wolf2 = getPlayersByRole(engine, ids).get('WEREWOLF')![0];
+    assert.equal(engine.submitWolfAction(wolf2, wolf2, null, true).ok, false);
+  } finally {
+    engine.dispose();
+  }
+});

@@ -620,6 +620,21 @@ export function LobbyView({
                     className="accent-amber-400"
                   />
                 </label>
+
+                <label className="flex items-center justify-between rounded-lg bg-slate-950/60 px-3 py-2 cursor-pointer">
+                  <span className="text-slate-300">
+                    Cho phép Sói tự cắn Sói (lừa Phù Thuỷ / Bảo Vệ cứu)
+                  </span>
+                  <input
+                    type="checkbox"
+                    disabled={!isHost}
+                    checked={gameState.settings.allowWolfSelfBite}
+                    onChange={(e) =>
+                      void onUpdateSettings({ allowWolfSelfBite: e.target.checked })
+                    }
+                    className="accent-amber-400"
+                  />
+                </label>
               </div>
             </div>
           </div>
