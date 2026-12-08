@@ -20,6 +20,8 @@ export function App() {
     reorderSeats,
     shuffleSeats,
     kickPlayer,
+    addBots,
+    removeAllBots,
     startGame,
     confirmRoleViewed,
     hostAdvancePhase,
@@ -62,6 +64,8 @@ export function App() {
           onReorderSeats={reorderSeats}
           onShuffleSeats={shuffleSeats}
           onKickPlayer={kickPlayer}
+          onAddBots={addBots}
+          onRemoveAllBots={removeAllBots}
           onStartGame={startGame}
           onLeaveRoom={leaveRoom}
           onOpenGuide={() => setGuideOpen(true)}

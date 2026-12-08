@@ -27,6 +27,7 @@ interface InternalPlayer {
   name: string;
   seatIndex: number;
   isHost: boolean;
+  isBot: boolean;
   isConnected: boolean;
   isAlive: boolean;
   originalRole: RoleId;
@@ -93,6 +94,8 @@ export class GameEngine {
   private roundNumber = 0;
   private phaseDeadline: number | null = null;
   private phaseTimer: NodeJS.Timeout | null = null;
+  private botTimer: NodeJS.Timeout | null = null;
+  private botChatSentRound = -1;
   private settings: GameSettings;
   private players: InternalPlayer[] = [];
   private narrationLog: NarrationEvent[] = [];
@@ -148,6 +151,10 @@ export class GameEngine {
       clearTimeout(this.phaseTimer);
       this.phaseTimer = null;
     }
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
     this.phaseDeadline = null;
   }
 
@@ -166,7 +173,7 @@ export class GameEngine {
   }
 
   public getConnectedCount(): number {
-    return this.players.filter((p) => p.isConnected).length;
+    return this.players.filter((p) => !p.isBot && p.isConnected).length;
   }
 
   public getPhase(): GamePhase {
@@ -234,6 +241,7 @@ export class GameEngine {
       name: trimmedName,
       seatIndex: this.players.length,
       isHost: isFirst,
+      isBot: false,
       isConnected: true,
       isAlive: true,
       originalRole: 'VILLAGER',
@@ -275,7 +283,9 @@ export class GameEngine {
     player.socketId = null;
 
     if (player.isHost && this.phase === 'LOBBY') {
-      const nextHost = this.players.find((p) => p.isConnected && p.id !== player.id);
+      const nextHost = this.players.find(
+        (p) => !p.isBot && p.isConnected && p.id !== player.id,
+      );
       if (nextHost) {
         player.isHost = false;
         nextHost.isHost = true;
@@ -283,6 +293,137 @@ export class GameEngine {
     }
 
     this.emitUpdate();
+  }
+
+  public addBots(hostId: string, rawCount = 1): { ok: boolean; error?: string } {
+    if (this.phase !== 'LOBBY') {
+      return { ok: false, error: 'Chỉ có thể thêm Bot khi đang ở phòng chờ.' };
+    }
+    const host = this.findPlayerById(hostId);
+    if (!host?.isHost) {
+      return { ok: false, error: 'Chỉ chủ phòng mới có quyền thêm Bot.' };
+    }
+
+    const availableSlots = 24 - this.players.length;
+    if (availableSlots <= 0) {
+      return { ok: false, error: 'Phòng đã đủ tối đa 24 người chơi.' };
+    }
+
+    const count = Math.max(1, Math.min(availableSlots, Math.round(rawCount)));
+    const botNamesPool = [
+      'Bot Hùng',
+      'Bot Linh',
+      'Bot Tuấn',
+      'Bot Vy',
+      'Bot Khôi',
+      'Bot Trang',
+      'Bot Dũng',
+      'Bot Nhi',
+      'Bot Nam',
+      'Bot Thảo',
+      'Bot Bảo',
+      'Bot My',
+      'Bot Phúc',
+      'Bot An',
+      'Bot Khánh',
+      'Bot Hà',
+      'Bot Long',
+      'Bot Ngọc',
+      'Bot Sơn',
+      'Bot Yến',
+      'Bot Hải',
+      'Bot Chi',
+      'Bot Đạt',
+      'Bot Minh',
+    ];
+
+    const usedNames = new Set(this.players.map((p) => p.name.toLowerCase()));
+    let added = 0;
+
+    for (const candidate of botNamesPool) {
+      if (added >= count) break;
+      if (usedNames.has(candidate.toLowerCase())) continue;
+      usedNames.add(candidate.toLowerCase());
+      this.pushBotPlayer(candidate);
+      added += 1;
+    }
+
+    let suffix = 1;
+    while (added < count) {
+      const fallback = `Bot #${suffix}`;
+      suffix += 1;
+      if (usedNames.has(fallback.toLowerCase())) continue;
+      usedNames.add(fallback.toLowerCase());
+      this.pushBotPlayer(fallback);
+      added += 1;
+    }
+
+    if (this.players.length >= 4) {
+      this.settings.roleConfig = generateQuickSetup(
+        this.players.length,
+        'BALANCED',
+      ).roleConfig;
+    }
+
+    this.addNarration(`Chủ phòng đã thêm ${added} Bot vào bàn để test game.`, 'INFO');
+    this.emitUpdate();
+    return { ok: true };
+  }
+
+  public removeAllBots(hostId: string): { ok: boolean; error?: string } {
+    if (this.phase !== 'LOBBY') {
+      return { ok: false, error: 'Chỉ có thể xóa Bot khi ở phòng chờ.' };
+    }
+    const host = this.findPlayerById(hostId);
+    if (!host?.isHost) {
+      return { ok: false, error: 'Chỉ chủ phòng mới có quyền.' };
+    }
+    const before = this.players.length;
+    this.players = this.players.filter((p) => !p.isBot);
+    this.reindexSeats();
+    if (this.players.length !== before) {
+      if (this.players.length >= 4) {
+        this.settings.roleConfig = generateQuickSetup(
+          this.players.length,
+          'BALANCED',
+        ).roleConfig;
+      }
+      this.addNarration('Đã xóa toàn bộ Bot khỏi phòng chờ.', 'INFO');
+      this.emitUpdate();
+    }
+    return { ok: true };
+  }
+
+  private pushBotPlayer(name: string): void {
+    this.players.push({
+      id: crypto.randomUUID(),
+      sessionToken: crypto.randomUUID(),
+      socketId: null,
+      name,
+      seatIndex: this.players.length,
+      isHost: false,
+      isBot: true,
+      isConnected: true,
+      isAlive: true,
+      originalRole: 'VILLAGER',
+      currentRole: 'VILLAGER',
+      currentTeam: 'VILLAGER',
+      revealedRole: null,
+      deathReason: null,
+      diedAtPhase: null,
+      isMutedToday: false,
+      hasActedThisPhase: false,
+      votedTargetId: null,
+      trialVote: null,
+      loverPartnerId: null,
+      witchHealAvailable: false,
+      witchKillAvailable: false,
+      lastProtectedId: null,
+      seerHistory: [],
+      isCursedConverted: false,
+      toughGuyBittenNight: null,
+      hunterFired: false,
+    });
   }
 
   public kickPlayer(hostId: string, targetId: string): { ok: boolean; error?: string } {
@@ -480,6 +621,7 @@ export class GameEngine {
     this.wolvesBlockedTonight = false;
     this.wolvesBlockedNextNight = false;
     this.roundNumber = 0;
+    this.botChatSentRound = -1;
     this.narrationLog = [];
     this.publicMessages = [];
     this.wolfMessages = [];
@@ -583,6 +725,7 @@ export class GameEngine {
     this.clearTimer();
     this.phase = 'LOBBY';
     this.roundNumber = 0;
+    this.botChatSentRound = -1;
     this.winner = null;
     this.winReason = null;
     this.trialAccusedId = null;
@@ -1381,6 +1524,19 @@ export class GameEngine {
     this.discussionSkipVotes.add(playerId);
     p.hasActedThisPhase = true;
     const aliveCount = this.players.filter((pl) => pl.isAlive).length;
+    const aliveHumans = this.players.filter((pl) => pl.isAlive && !pl.isBot);
+    const allHumansSkipped =
+      aliveHumans.length > 0 && aliveHumans.every((h) => h.hasActedThisPhase);
+
+    if (allHumansSkipped) {
+      for (const bot of this.players) {
+        if (bot.isAlive && bot.isBot) {
+          this.discussionSkipVotes.add(bot.id);
+          bot.hasActedThisPhase = true;
+        }
+      }
+    }
+
     if (this.discussionSkipVotes.size > aliveCount / 2) {
       this.beginDayVote();
     } else {
@@ -1785,6 +1941,242 @@ export class GameEngine {
 
   private emitUpdate(): void {
     this.onStateChange();
+    this.scheduleBotActions();
+  }
+
+  private pickRandom<T>(items: readonly T[]): T | undefined {
+    if (items.length === 0) return undefined;
+    return items[Math.floor(Math.random() * items.length)];
+  }
+
+  private scheduleBotActions(): void {
+    if (this.phase === 'LOBBY' || this.phase === 'GAME_OVER') return;
+    if (!this.players.some((p) => p.isBot)) return;
+    if (this.botTimer) return;
+
+    this.botTimer = setTimeout(() => {
+      this.botTimer = null;
+      this.executeBotStep();
+    }, 800);
+  }
+
+  private executeBotStep(): void {
+    if (this.phase === 'LOBBY' || this.phase === 'GAME_OVER') return;
+    const alive = this.players.filter((p) => p.isAlive);
+
+    switch (this.phase) {
+      case 'ROLE_REVEAL': {
+        for (const bot of this.players) {
+          if (bot.isBot && !this.roleRevealReadyIds.has(bot.id)) {
+            this.confirmRoleViewed(bot.id);
+            if (this.phase !== 'ROLE_REVEAL') return;
+          }
+        }
+        return;
+      }
+
+      case 'NIGHT_CUPID': {
+        const cupid = alive.find((p) => p.isBot && p.currentRole === 'CUPID');
+        if (!cupid || alive.length < 2) return;
+        const shuffled = shuffleArray(alive);
+        this.submitCupidAction(cupid.id, shuffled[0].id, shuffled[1].id);
+        return;
+      }
+
+      case 'NIGHT_BODYGUARD': {
+        const bg = alive.find((p) => p.isBot && p.currentRole === 'BODYGUARD');
+        if (!bg) return;
+        const candidates = alive.filter(
+          (p) =>
+            this.settings.allowConsecutiveProtect || p.id !== bg.lastProtectedId,
+        );
+        const target = this.pickRandom(candidates) ?? alive[0];
+        if (target) this.submitBodyguardAction(bg.id, target.id);
+        return;
+      }
+
+      case 'NIGHT_WOLF': {
+        const wolfBots = alive.filter(
+          (p) => p.isBot && WOLF_ROLES.has(p.currentRole) && !p.hasActedThisPhase,
+        );
+        if (wolfBots.length === 0) return;
+
+        if (this.wolvesBlockedTonight) {
+          const anyHumanWolf = alive.some(
+            (p) => !p.isBot && WOLF_ROLES.has(p.currentRole),
+          );
+          if (!anyHumanWolf) {
+            this.advanceNightStep();
+          }
+          return;
+        }
+
+        const nonWolves = alive.filter((p) => !WOLF_ROLES.has(p.currentRole));
+        const primary = this.pickRandom(nonWolves) ?? this.pickRandom(alive);
+        if (!primary) return;
+
+        let secondaryId: string | null = null;
+        if (this.isBigBadWolfAlive() && Math.random() < 0.7) {
+          const adjNonWolves = nonWolves.filter((p) =>
+            this.areAliveSeatsAdjacent(primary.id, p.id),
+          );
+          const sec = this.pickRandom(adjNonWolves);
+          if (sec) secondaryId = sec.id;
+        }
+
+        for (const w of wolfBots) {
+          this.submitWolfAction(w.id, primary.id, secondaryId, true);
+          if (this.phase !== 'NIGHT_WOLF') return;
+        }
+        return;
+      }
+
+      case 'NIGHT_WITCH': {
+        const witch = alive.find((p) => p.isBot && p.currentRole === 'WITCH');
+        if (!witch) return;
+        const wounded = this.getMortallyWoundedByWolvesTonight();
+        let healId: string | null = null;
+        if (witch.witchHealAvailable && wounded.length > 0) {
+          const selfAttacked = wounded.find((w) => w.id === witch.id);
+          if (selfAttacked) healId = selfAttacked.id;
+          else if (Math.random() < 0.75) healId = wounded[0].id;
+        }
+
+        let killId: string | null = null;
+        if (witch.witchKillAvailable && this.roundNumber >= 2 && Math.random() < 0.35) {
+          const targets = alive.filter((p) => p.id !== witch.id && p.id !== healId);
+          killId = this.pickRandom(targets)?.id ?? null;
+        }
+
+        this.submitWitchAction(witch.id, healId, killId);
+        return;
+      }
+
+      case 'NIGHT_SEER': {
+        const seer = alive.find((p) => p.isBot && p.currentRole === 'SEER');
+        if (!seer) return;
+        if (!seer.hasActedThisPhase) {
+          const checkedIds = new Set(seer.seerHistory.map((h) => h.targetId));
+          const uninspected = alive.filter(
+            (p) => p.id !== seer.id && !checkedIds.has(p.id),
+          );
+          const target =
+            this.pickRandom(uninspected) ??
+            this.pickRandom(alive.filter((p) => p.id !== seer.id));
+          if (target) this.submitSeerAction(seer.id, target.id);
+        } else {
+          this.finishSeerEarly(seer.id);
+        }
+        return;
+      }
+
+      case 'NIGHT_SPELLCASTER': {
+        const sc = alive.find((p) => p.isBot && p.currentRole === 'SPELLCASTER');
+        if (!sc) return;
+        const target =
+          this.pickRandom(alive.filter((p) => p.id !== sc.id)) ?? alive[0];
+        if (target) this.submitSpellcasterAction(sc.id, target.id);
+        return;
+      }
+
+      case 'NIGHT_DRUNK': {
+        const drunk = alive.find((p) => p.isBot && p.currentRole === 'DRUNK');
+        if (!drunk) return;
+        if (!drunk.hasActedThisPhase) {
+          this.submitDrunkPick(drunk.id, Math.floor(Math.random() * 3));
+        } else {
+          this.advanceNightStep();
+        }
+        return;
+      }
+
+      case 'HUNTER_SHOT': {
+        const hunterId = this.hunterPendingPlayerId;
+        if (!hunterId) return;
+        const hunter = this.findPlayerById(hunterId);
+        if (!hunter?.isBot) return;
+        const target = this.pickRandom(alive.filter((p) => p.id !== hunter.id)) ?? null;
+        this.submitHunterShot(hunter.id, target?.id ?? null);
+        return;
+      }
+
+      case 'DAY_DISCUSSION': {
+        if (
+          this.settings.playMode === 'SILENT_CHAT' &&
+          this.botChatSentRound !== this.roundNumber
+        ) {
+          this.botChatSentRound = this.roundNumber;
+          const chatBots = shuffleArray(
+            alive.filter((p) => p.isBot && !p.isMutedToday),
+          ).slice(0, 2);
+
+          for (const bot of chatBots) {
+            const other = this.pickRandom(alive.filter((p) => p.id !== bot.id));
+            if (!other) continue;
+            const knownWolf = bot.seerHistory.find(
+              (h) => h.isWolf && this.findPlayerById(h.targetId)?.isAlive,
+            );
+            const line = knownWolf
+              ? `Mọi người chú ý @${knownWolf.targetName} nhé, đêm qua tôi thấy rất khả nghi!`
+              : this.pickRandom([
+                  `Hôm nay @${other.name} thấy sao, chia sẻ góc nhìn đi?`,
+                  `Theo mình @${other.name} đêm qua hơi im ắng đó nha.`,
+                  `Mình nghĩ mọi người nên cẩn thận quan sát @${other.name}.`,
+                ]) ?? `Đêm qua căng thẳng thật sự!`;
+            this.sendChatMessage(bot.id, 'PUBLIC', line);
+          }
+        }
+
+        // If no alive humans remain, auto-skip discussion so bots finish cleanly
+        const aliveHumans = alive.filter((p) => !p.isBot);
+        if (aliveHumans.length === 0) {
+          const firstBot = alive.find((p) => p.isBot && !p.hasActedThisPhase);
+          if (firstBot) this.voteSkipDiscussion(firstBot.id);
+        }
+        return;
+      }
+
+      case 'DAY_VOTE': {
+        const botVoters = alive.filter((p) => p.isBot && !p.hasActedThisPhase);
+        for (const bot of botVoters) {
+          const knownWolf = bot.seerHistory.find(
+            (h) => h.isWolf && this.findPlayerById(h.targetId)?.isAlive,
+          );
+          let targetId: string | 'SKIP' = 'SKIP';
+
+          if (knownWolf) {
+            targetId = knownWolf.targetId;
+          } else if (Math.random() < 0.8) {
+            const pool = WOLF_ROLES.has(bot.currentRole)
+              ? alive.filter((p) => !WOLF_ROLES.has(p.currentRole))
+              : alive.filter((p) => p.id !== bot.id);
+            targetId = this.pickRandom(pool)?.id ?? 'SKIP';
+          }
+
+          this.submitDayVote(bot.id, targetId);
+          if (this.phase !== 'DAY_VOTE') return;
+        }
+        return;
+      }
+
+      case 'DAY_TRIAL': {
+        const accused = this.trialAccusedId
+          ? this.findPlayerById(this.trialAccusedId)
+          : null;
+        const botVoters = alive.filter(
+          (p) => p.isBot && p.id !== this.trialAccusedId && !p.hasActedThisPhase,
+        );
+        for (const bot of botVoters) {
+          let decision: 'HANG' | 'SAVE' = Math.random() < 0.6 ? 'HANG' : 'SAVE';
+          if (WOLF_ROLES.has(bot.currentRole) && accused) {
+            decision = WOLF_ROLES.has(accused.currentRole) ? 'SAVE' : 'HANG';
+          }
+          this.submitTrialVote(bot.id, decision);
+          if (this.phase !== 'DAY_TRIAL') return;
+        }
+        return;
+      }
+    }
   }
 
   // ==================== PERSONALIZED SNAPSHOT ====================
@@ -1813,6 +2205,7 @@ export class GameEngine {
         name: p.name,
         seatIndex: p.seatIndex,
         isHost: p.isHost,
+        isBot: p.isBot,
         isConnected: p.isConnected,
         isAlive: p.isAlive,
         isMutedToday: p.isMutedToday,

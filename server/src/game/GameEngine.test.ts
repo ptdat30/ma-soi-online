@@ -356,3 +356,28 @@ test('Chat @mention extraction matches longest Vietnamese names accurately', () 
 
   engine.dispose();
 });
+
+test('Host can add bots, remove bots, and start a full bot-assisted game', () => {
+  const engine = new GameEngine('BOTS', () => {});
+  const host = engine.joinPlayer('Chủ Phòng', 'host-sock');
+  assert.equal(host.ok, true);
+  if (!host.ok) return;
+
+  assert.equal(engine.addBots(host.playerId, 6).ok, true);
+  assert.equal(engine.getPlayerCount(), 7);
+  assert.equal(engine.getConnectedCount(), 1); // Bots do not inflate human connection count
+
+  const snapLobby = engine.getSnapshotForPlayer(host.playerId);
+  assert.equal(snapLobby.players.filter((p) => p.isBot).length, 6);
+  assert.equal(snapLobby.players[0].isBot, false);
+
+  assert.equal(engine.removeAllBots(host.playerId).ok, true);
+  assert.equal(engine.getPlayerCount(), 1);
+
+  assert.equal(engine.addBots(host.playerId, 4).ok, true);
+  assert.equal(engine.getPlayerCount(), 5);
+  assert.equal(engine.startGame(host.playerId).ok, true);
+  assert.equal(engine.getSnapshotForPlayer(host.playerId).phase, 'ROLE_REVEAL');
+
+  engine.dispose();
+});

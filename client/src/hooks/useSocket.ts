@@ -210,6 +210,8 @@ export function useSocket() {
       emitWithAck('lobby:reorderSeats', orderedPlayerIds),
     shuffleSeats: () => emitWithAck('lobby:shuffleSeats'),
     kickPlayer: (targetId: string) => emitWithAck('lobby:kick', targetId),
+    addBots: (count = 1) => emitWithAck('lobby:addBots', { count }),
+    removeAllBots: () => emitWithAck('lobby:removeAllBots'),
     startGame: () => emitWithAck('game:start'),
     confirmRoleViewed: () => emitFireAndForget('game:confirmRole'),
     hostAdvancePhase: () => emitWithAck('game:hostAdvance'),

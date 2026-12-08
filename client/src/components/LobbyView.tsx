@@ -19,6 +19,8 @@ import {
   Plus,
   Minus,
   Volume2,
+  Bot,
+  Trash2,
 } from 'lucide-react';
 import {
   ROLE_LIST,
@@ -51,6 +53,8 @@ interface LobbyViewProps {
   onReorderSeats: (orderedIds: string[]) => Promise<{ ok: boolean }>;
   onShuffleSeats: () => Promise<{ ok: boolean }>;
   onKickPlayer: (targetId: string) => Promise<{ ok: boolean }>;
+  onAddBots: (count: number) => Promise<{ ok: boolean }>;
+  onRemoveAllBots: () => Promise<{ ok: boolean }>;
   onStartGame: () => Promise<{ ok: boolean }>;
   onLeaveRoom: () => void;
   onOpenGuide: () => void;
@@ -66,6 +70,8 @@ export function LobbyView({
   onReorderSeats,
   onShuffleSeats,
   onKickPlayer,
+  onAddBots,
+  onRemoveAllBots,
   onStartGame,
   onLeaveRoom,
   onOpenGuide,
@@ -345,6 +351,62 @@ export function LobbyView({
                 )}
               </div>
 
+              {/* Bot Test Controls for Host */}
+              {isHost && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-indigo-500/25 bg-indigo-950/30 p-2 text-xs">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-200 mr-1">
+                    <Bot className="h-3.5 w-3.5 text-indigo-400" strokeWidth={1.5} />
+                    Bot Test:
+                  </span>
+                  <button
+                    type="button"
+                    disabled={gameState.players.length >= 24}
+                    onClick={() => void onAddBots(1)}
+                    className="rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/35 disabled:opacity-40"
+                  >
+                    +1 Bot
+                  </button>
+                  <button
+                    type="button"
+                    disabled={gameState.players.length >= 24}
+                    onClick={() => void onAddBots(3)}
+                    className="rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/35 disabled:opacity-40"
+                  >
+                    +3 Bot
+                  </button>
+                  {configuredCount > gameState.players.length ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void onAddBots(configuredCount - gameState.players.length)
+                      }
+                      className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35"
+                    >
+                      +Bot cho đủ {configuredCount} lá
+                    </button>
+                  ) : gameState.players.length < 7 ? (
+                    <button
+                      type="button"
+                      onClick={() => void onAddBots(7 - gameState.players.length)}
+                      className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35"
+                    >
+                      Lấp đủ 7 người
+                    </button>
+                  ) : null}
+                  {gameState.players.some((p) => p.isBot) && (
+                    <button
+                      type="button"
+                      onClick={() => void onRemoveAllBots()}
+                      className="ml-auto inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/50 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-900/60"
+                      title="Xóa toàn bộ Bot"
+                    >
+                      <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+                      Xóa Bot
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="mt-3 space-y-2 max-h-80 overflow-y-auto pr-1">
                 {gameState.players.map((p, idx) => (
                   <div
@@ -362,6 +424,12 @@ export function LobbyView({
                       <span className="truncate text-sm font-medium text-slate-100">
                         {p.name}
                       </span>
+                      {p.isBot && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200">
+                          <Bot className="h-3 w-3" strokeWidth={1.5} />
+                          Bot
+                        </span>
+                      )}
                       {p.isHost && (
                         <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
                           <Crown className="h-3 w-3" strokeWidth={1.5} />

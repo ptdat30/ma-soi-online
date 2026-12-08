@@ -193,6 +193,18 @@ io.on('connection', (socket) => {
     ack?.(sess.engine.kickPlayer(sess.playerId, targetId));
   });
 
+  socket.on('lobby:addBots', (payload: { count?: number }, ack) => {
+    const sess = roomManager.getSocketSession(socket.id);
+    if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+    ack?.(sess.engine.addBots(sess.playerId, payload?.count ?? 1));
+  });
+
+  socket.on('lobby:removeAllBots', (ack) => {
+    const sess = roomManager.getSocketSession(socket.id);
+    if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });
+    ack?.(sess.engine.removeAllBots(sess.playerId));
+  });
+
   socket.on('game:start', (ack) => {
     const sess = roomManager.getSocketSession(socket.id);
     if (!sess) return ack?.({ ok: false, error: 'Chưa vào phòng.' });

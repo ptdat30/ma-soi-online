@@ -82,6 +82,7 @@ export interface PlayerPublicView {
   name: string;
   seatIndex: number;
   isHost: boolean;
+  isBot: boolean;
   isConnected: boolean;
   isAlive: boolean;
   isMutedToday: boolean;
