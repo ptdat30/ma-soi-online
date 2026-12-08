@@ -19,6 +19,11 @@ import type { GameStateSnapshot } from '../../../shared/src/types';
 import { useNarratorVoice } from '../hooks/useNarratorVoice';
 import { ActionPanel } from './ActionPanel';
 import { ChatPanel } from './ChatPanel';
+import {
+  AtmosphereBackground,
+  FlipRoleCard,
+  PhaseTransitionSplash,
+} from './AtmosphereEffects';
 
 interface GameViewProps {
   gameState: GameStateSnapshot;
@@ -118,15 +123,29 @@ export function GameView(props: GameViewProps) {
 
   return (
     <div
-      className={`min-h-screen transition-colors duration-700 px-3 py-4 sm:px-6 ${
+      className={`relative min-h-screen overflow-hidden transition-colors duration-700 px-3 py-4 sm:px-6 ${
         isNight
-          ? 'bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950 via-slate-950 to-black'
+          ? 'bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-rose-950/35 via-indigo-950/80 to-black'
           : gameState.phase === 'GAME_OVER'
             ? 'bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-amber-950/60 via-slate-950 to-black'
             : 'bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-amber-900/30 via-slate-950 to-black'
       }`}
     >
-      <div className="mx-auto max-w-6xl space-y-4">
+      <AtmosphereBackground
+        mode={
+          isNight
+            ? 'NIGHT'
+            : gameState.phase === 'GAME_OVER'
+              ? 'BLOOD'
+              : 'DAY'
+        }
+      />
+      <PhaseTransitionSplash
+        phase={gameState.phase}
+        roundNumber={gameState.roundNumber}
+        narrationText={gameState.latestNarration?.text}
+      />
+      <div className="relative z-10 mx-auto max-w-6xl space-y-4">
         {/* Top Phase & Moderator Controls */}
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/80 px-4 py-3 backdrop-blur">
           <div className="flex items-center gap-3">
@@ -271,14 +290,15 @@ export function GameView(props: GameViewProps) {
                 </div>
 
                 {peekCard ? (
-                  <div className="mt-3 flex gap-3 rounded-xl border border-amber-500/30 bg-slate-950/80 p-3">
-                    <img
-                      src={`/cards/${myRoleDef.imageFile}`}
-                      alt={myRoleDef.nameVi}
-                      className="h-28 w-20 rounded-lg object-cover border border-slate-700"
+                  <div className="mt-3 flex flex-col sm:flex-row items-center sm:items-start gap-3 rounded-xl border border-amber-500/30 bg-slate-950/85 p-3">
+                    <FlipRoleCard
+                      imageFile={myRoleDef.imageFile}
+                      nameVi={myRoleDef.nameVi}
+                      isFlipped={peekCard}
+                      onToggle={() => setPeekCard((v) => !v)}
                     />
-                    <div className="space-y-1 text-xs">
-                      <p className="font-bold text-base text-amber-200">
+                    <div className="space-y-1 text-xs flex-1">
+                      <p className="font-display font-bold text-base text-amber-200">
                         {myRoleDef.nameVi}
                       </p>
                       <p className="text-[11px] text-slate-300 leading-relaxed">
@@ -306,9 +326,19 @@ export function GameView(props: GameViewProps) {
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-2 text-[11px] text-slate-500">
-                    Đang úp bài để tránh người ngồi cạnh nhìn trộm. Bấm &quot;Soi Bài&quot; để xem.
-                  </p>
+                  <div className="mt-2 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setPeekCard(true)}
+                      className="h-14 w-10 shrink-0 rounded-lg border border-amber-500/40 bg-[radial-gradient(circle_at_center,_#3b0764_0%,_#0f172a_80%)] flex items-center justify-center hover:border-amber-300 transition-colors"
+                      title="Bấm để lật bài"
+                    >
+                      <Moon className="h-4 w-4 text-rose-400" strokeWidth={1.5} />
+                    </button>
+                    <p className="text-[11px] text-slate-400">
+                      Đang úp bài để tránh người ngồi cạnh nhìn trộm. Bấm lá bài hoặc &quot;Soi Bài&quot; để lật xem.
+                    </p>
+                  </div>
                 )}
               </div>
             )}
@@ -335,10 +365,14 @@ export function GameView(props: GameViewProps) {
                       key={p.id}
                       className={`relative rounded-xl border p-2.5 transition-all ${
                         !p.isAlive
-                          ? 'border-slate-800/70 bg-slate-950/60 opacity-55'
-                          : isMe
-                            ? 'border-amber-500/50 bg-amber-500/10'
-                            : 'border-slate-800 bg-slate-950/75'
+                          ? 'border-slate-800/60 bg-slate-950/50 opacity-50 grayscale-[40%]'
+                          : p.isMutedToday
+                            ? 'border-violet-500/60 bg-violet-950/30 shadow-md shadow-violet-950/40'
+                            : isKnownWolf
+                              ? 'border-rose-500/60 bg-rose-950/30 shadow-md shadow-rose-950/40'
+                              : isMe
+                                ? 'border-amber-500/55 bg-amber-500/10 shadow-md shadow-amber-950/30'
+                                : 'border-slate-800 bg-slate-950/75'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">

@@ -26,7 +26,12 @@ import {
   calculateBalanceScore,
   countTotalConfiguredPlayers,
 } from '../../../shared/src/roles';
-import { generateQuickSetup, getBalanceLabel } from '../../../shared/src/presets';
+import {
+  PRESET_STYLES,
+  generateQuickSetup,
+  getBalanceLabel,
+} from '../../../shared/src/presets';
+import { AtmosphereBackground } from './AtmosphereEffects';
 import type {
   GameSettings,
   GameStateSnapshot,
@@ -157,9 +162,15 @@ export function LobbyView({
   const countMatches = configuredCount === gameState.players.length;
   const quickRecommendation = generateQuickSetup(previewCount, selectedStyle);
 
+  const clampedBalancePct = Math.max(
+    4,
+    Math.min(96, 50 + (balanceScore / 15) * 46),
+  );
+
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-black px-3 py-5 sm:px-6">
-      <div className="mx-auto max-w-6xl space-y-5">
+    <div className="relative min-h-screen overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-rose-950/30 via-slate-950 to-black px-3 py-5 sm:px-6">
+      <AtmosphereBackground mode="LOBBY" />
+      <div className="relative z-10 mx-auto max-w-6xl space-y-5">
         {/* Top Room Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3.5 shadow-lg backdrop-blur">
           <div className="flex items-center gap-3">
@@ -531,25 +542,20 @@ export function LobbyView({
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap gap-2">
-                {(
-                  [
-                    ['BALANCED', 'Cân Bằng Chuẩn'],
-                    ['STRATEGIC', 'Đấu Trí Sâu'],
-                    ['CHAOTIC', 'Hỗn Loạn / Tâm Lý'],
-                  ] as const
-                ).map(([styleKey, label]) => (
+              <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {PRESET_STYLES.map((st) => (
                   <button
-                    key={styleKey}
+                    key={st.id}
                     type="button"
-                    onClick={() => setSelectedStyle(styleKey)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                      selectedStyle === styleKey
-                        ? 'bg-amber-500 text-slate-950 font-bold'
-                        : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                    onClick={() => setSelectedStyle(st.id)}
+                    className={`rounded-xl border px-2.5 py-2 text-left text-xs transition-all ${
+                      selectedStyle === st.id
+                        ? 'border-amber-400 bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-950/40'
+                        : 'border-slate-800 bg-slate-900/85 text-slate-300 hover:border-amber-500/40 hover:bg-slate-800'
                     }`}
                   >
-                    {label}
+                    <div className="text-[10px] opacity-85">{st.badge}</div>
+                    <div className="truncate">{st.title}</div>
                   </button>
                 ))}
               </div>
@@ -640,6 +646,22 @@ export function LobbyView({
                     Bắt Đầu Ván Đấu
                   </button>
                 )}
+              </div>
+
+              {/* Balance Gauge */}
+              <div className="mb-3 rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5">
+                <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+                  <span className="text-rose-300 font-semibold">🐺 Lợi Sói (-15)</span>
+                  <span className="text-emerald-300 font-semibold">⚖️ Cân Bằng (0)</span>
+                  <span className="text-sky-300 font-semibold">🧑‍🌾 Lợi Dân (+15)</span>
+                </div>
+                <div className="relative h-2 w-full rounded-full bg-gradient-to-r from-rose-600/60 via-emerald-500/60 to-sky-500/60">
+                  <div className="absolute left-1/2 top-0 h-2 w-0.5 -translate-x-1/2 bg-white/50" />
+                  <div
+                    style={{ left: `${clampedBalancePct}%` }}
+                    className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-400 shadow transition-all duration-300"
+                  />
+                </div>
               </div>
 
               {!countMatches && (

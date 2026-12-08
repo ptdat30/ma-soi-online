@@ -3,7 +3,7 @@ import type { NarrationEvent } from '../../../shared/src/types';
 
 /**
  * Provides Vietnamese Web Speech API narration ("Quản Trò") and
- * lightweight synthesized Web Audio API cues (chime/wake/dawn) with zero external audio files.
+ * atmospheric Web Audio API cues (night drone, dawn chime, alert thud, victory chord).
  */
 export function useNarratorVoice(
   latestNarration: NarrationEvent | null,
@@ -15,7 +15,9 @@ export function useNarratorVoice(
 
   const playToneCue = useCallback((mood: NarrationEvent['mood']) => {
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       if (!audioCtxRef.current) {
         audioCtxRef.current = new AudioCtx();
@@ -26,34 +28,48 @@ export function useNarratorVoice(
       }
 
       const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+
+      const playNote = (
+        freqStart: number,
+        freqEnd: number,
+        type: OscillatorType,
+        duration: number,
+        delay = 0,
+        peakGain = 0.07,
+      ) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(
+          Math.max(40, freqEnd),
+          now + delay + duration,
+        );
+        gain.gain.setValueAtTime(0.001, now + delay);
+        gain.gain.exponentialRampToValueAtTime(peakGain, now + delay + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + duration + 0.03);
+      };
 
       if (mood === 'NIGHT') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(329.63, now);
-        osc.frequency.exponentialRampToValueAtTime(220, now + 0.45);
+        playNote(196, 110, 'sine', 0.85, 0, 0.09);
+        playNote(293.66, 220, 'triangle', 0.65, 0.12, 0.05);
       } else if (mood === 'DAWN') {
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(440, now);
-        osc.frequency.exponentialRampToValueAtTime(587.33, now + 0.35);
+        playNote(440, 587.33, 'triangle', 0.45, 0, 0.07);
+        playNote(587.33, 880, 'sine', 0.55, 0.14, 0.06);
       } else if (mood === 'ALERT') {
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(293.66, now);
-        osc.frequency.setValueAtTime(246.94, now + 0.15);
+        playNote(160, 75, 'sawtooth', 0.35, 0, 0.08);
+        playNote(140, 65, 'sawtooth', 0.4, 0.2, 0.07);
+      } else if (mood === 'VICTORY') {
+        playNote(523.25, 523.25, 'triangle', 0.4, 0, 0.07);
+        playNote(659.25, 659.25, 'triangle', 0.4, 0.12, 0.07);
+        playNote(783.99, 783.99, 'triangle', 0.65, 0.24, 0.08);
       } else {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(523.25, now);
+        playNote(523.25, 493.88, 'sine', 0.28, 0, 0.05);
       }
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.52);
     } catch {
       // Ignore audio autoplay blocks cleanly
     }
@@ -68,7 +84,6 @@ export function useNarratorVoice(
 
     playToneCue(latestNarration.mood);
 
-    // Only speak full TTS on the Host/Speaker device (or when user explicitly enabled voice)
     if (!isHostOrSpeaker || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return;
     }

@@ -10,6 +10,61 @@
   }
 }
 
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) translateX(0px);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateY(-28px) translateX(12px);
+    opacity: 0.75;
+  }
+}
+
+@keyframes fogDrift {
+  0% {
+    transform: translateX(-6%) scale(1.02);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateX(6%) scale(1.06);
+    opacity: 0.42;
+  }
+  100% {
+    transform: translateX(-6%) scale(1.02);
+    opacity: 0.25;
+  }
+}
+
+@keyframes pulseMoon {
+  0%, 100% {
+    box-shadow: 0 0 45px rgba(225, 29, 72, 0.35), 0 0 90px rgba(159, 18, 57, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 70px rgba(244, 63, 94, 0.55), 0 0 130px rgba(159, 18, 57, 0.35);
+  }
+}
+
+.animate-fog {
+  animation: fogDrift 18s ease-in-out infinite;
+}
+
+.animate-blood-moon {
+  animation: pulseMoon 5s ease-in-out infinite;
+}
+
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+}
+
 /* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

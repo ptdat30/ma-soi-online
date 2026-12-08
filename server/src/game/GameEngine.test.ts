@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  PRESET_STYLES,
   ROLES,
   countTotalConfiguredPlayers,
   generateQuickSetup,
@@ -49,18 +50,22 @@ function confirmAllRoles(engine: GameEngine, ids: string[]): void {
   }
 }
 
-test('Quick setup generates exact player count across 4..20 and all styles', () => {
-  for (const style of ['BALANCED', 'STRATEGIC', 'CHAOTIC'] as const) {
+test('Quick setup generates exact player count and balanced scores across 4..20 for all 6 styles', () => {
+  for (const styleObj of PRESET_STYLES) {
     for (let count = 4; count <= 20; count += 1) {
-      const preset = generateQuickSetup(count, style);
+      const preset = generateQuickSetup(count, styleObj.id);
       assert.equal(
         countTotalConfiguredPlayers(preset.roleConfig),
         count,
-        `Count mismatch for ${style} with ${count} players`,
+        `Count mismatch for ${styleObj.id} with ${count} players`,
       );
       const wolves =
         (preset.roleConfig.WEREWOLF ?? 0) + (preset.roleConfig.BIG_BAD_WOLF ?? 0);
       assert.ok(wolves >= 1 && wolves < count - wolves);
+      assert.ok(
+        preset.balanceScore >= -5 && preset.balanceScore <= 5,
+        `Unbalanced score ${preset.balanceScore} for ${styleObj.id} (${count} players)`,
+      );
     }
   }
 });
@@ -317,6 +322,37 @@ test('Cupid Lovers heartbreak chain & Hunter revenge shot', () => {
   assert.equal(engine.submitHunterShot(hunterId, wolfId).ok, true);
   assert.equal(engine.getSnapshotForPlayer(ids[0]).phase, 'GAME_OVER');
   assert.equal(engine.getSnapshotForPlayer(ids[0]).winner, 'VILLAGER');
+
+  engine.dispose();
+});
+
+test('Chat @mention extraction matches longest Vietnamese names accurately', () => {
+  const engine = new GameEngine('MENT', () => {});
+  const p1 = engine.joinPlayer('Minh', 's1');
+  const p2 = engine.joinPlayer('Minh Anh', 's2');
+  const p3 = engine.joinPlayer('Lan', 's3');
+  assert.equal(p1.ok && p2.ok && p3.ok, true);
+  if (!p1.ok || !p2.ok || !p3.ok) return;
+
+  const res = engine.sendChatMessage(
+    p3.playerId,
+    'PUBLIC',
+    'Nghi @Minh Anh lắm nha, còn @Minh thì sao?',
+  );
+  assert.equal(res.ok, true);
+
+  const snap = engine.getSnapshotForPlayer(p2.playerId);
+  const msg = snap.publicMessages[0];
+  assert.ok(msg);
+  assert.deepEqual(
+    new Set(msg.mentionedPlayerIds),
+    new Set([p2.playerId, p1.playerId]),
+  );
+
+  // Test prefix disambiguation when only "@Minh Anh" is mentioned
+  engine.sendChatMessage(p3.playerId, 'PUBLIC', 'Chỉ hỏi @Minh Anh thôi');
+  const msg2 = engine.getSnapshotForPlayer(p2.playerId).publicMessages[1];
+  assert.deepEqual(msg2.mentionedPlayerIds, [p2.playerId]);
 
   engine.dispose();
 });

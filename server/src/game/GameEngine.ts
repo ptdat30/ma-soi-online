@@ -1662,6 +1662,8 @@ export class GameEngine {
     const content = rawContent.trim().slice(0, 400);
     if (!content) return { ok: false, error: 'Tin nhắn trống.' };
 
+    const mentionedPlayerIds = this.extractMentionedPlayerIds(content);
+
     if (channel === 'GHOST') {
       if (player.isAlive && this.phase !== 'GAME_OVER') {
         return { ok: false, error: 'Chỉ hồn ma mới chat trong kênh này.' };
@@ -1672,6 +1674,7 @@ export class GameEngine {
         senderId: player.id,
         senderName: player.name,
         content,
+        mentionedPlayerIds,
         timestamp: Date.now(),
       });
       if (this.ghostMessages.length > 100) this.ghostMessages.shift();
@@ -1693,6 +1696,7 @@ export class GameEngine {
         senderId: player.id,
         senderName: player.name,
         content,
+        mentionedPlayerIds,
         timestamp: Date.now(),
       });
       if (this.wolfMessages.length > 100) this.wolfMessages.shift();
@@ -1727,11 +1731,44 @@ export class GameEngine {
       senderId: player.id,
       senderName: player.name,
       content,
+      mentionedPlayerIds,
       timestamp: Date.now(),
     });
     if (this.publicMessages.length > 150) this.publicMessages.shift();
     this.emitUpdate();
     return { ok: true };
+  }
+
+  private extractMentionedPlayerIds(content: string): string[] {
+    if (!content.includes('@')) return [];
+    const lowerContent = content.toLowerCase();
+    const mentioned = new Set<string>();
+
+    // Longest names first so "@Minh Anh" takes precedence over "@Minh"
+    const sortedPlayers = [...this.players].sort(
+      (a, b) => b.name.length - a.name.length,
+    );
+
+    let masked = lowerContent;
+    for (const p of sortedPlayers) {
+      const needle = `@${p.name.toLowerCase()}`;
+      let searchFrom = 0;
+      while (true) {
+        const idx = masked.indexOf(needle, searchFrom);
+        if (idx === -1) break;
+        const afterChar = masked[idx + needle.length];
+        if (!afterChar || /[\s.,!?;:)\]]/.test(afterChar)) {
+          mentioned.add(p.id);
+          masked =
+            masked.slice(0, idx) +
+            ' '.repeat(needle.length) +
+            masked.slice(idx + needle.length);
+        }
+        searchFrom = idx + needle.length;
+      }
+    }
+
+    return Array.from(mentioned);
   }
 
   private addNarration(text: string, mood: NarrationEvent['mood']): void {

@@ -26,7 +26,13 @@ export type Team = 'VILLAGER' | 'WEREWOLF' | 'LOVERS';
 
 export type PlayMode = 'SILENT_CHAT' | 'IRL_VOICE';
 
-export type PresetStyle = 'BALANCED' | 'STRATEGIC' | 'CHAOTIC';
+export type PresetStyle =
+  | 'BALANCED'
+  | 'STRATEGIC'
+  | 'CHAOTIC'
+  | 'BLOOD_MOON'
+  | 'MYSTERY_VILLAGE'
+  | 'FAST_BLITZ';
 
 export type GamePhase =
   | 'LOBBY'
@@ -127,6 +133,7 @@ export interface ChatMessage {
   senderId: string | null;
   senderName: string;
   content: string;
+  mentionedPlayerIds?: string[];
   timestamp: number;
 }
 

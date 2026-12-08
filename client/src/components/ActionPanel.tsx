@@ -15,8 +15,10 @@ import {
   RotateCcw,
   CheckCircle2,
 } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { ROLES, WOLF_ROLES } from '../../../shared/src/roles';
 import type { GameStateSnapshot } from '../../../shared/src/types';
+import { FlipRoleCard } from './AtmosphereEffects';
 
 interface ActionPanelProps {
   gameState: GameStateSnapshot;
@@ -68,6 +70,7 @@ export function ActionPanel({
   const [witchHealId, setWitchHealId] = useState<string | null>(null);
   const [witchKillId, setWitchKillId] = useState<string | null>(null);
   const [drunkJustPicked, setDrunkJustPicked] = useState<number | null>(null);
+  const [revealCardOpen, setRevealCardOpen] = useState(true);
 
   const isBigBadWolfAlive = useMemo(
     () =>
@@ -113,27 +116,31 @@ export function ActionPanel({
         <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
           Vai Trò Bí Mật Của Bạn
         </p>
-        <div className="mx-auto mt-3 flex flex-col items-center gap-3 sm:flex-row sm:text-left max-w-lg">
-          <img
-            src={`/cards/${roleDef.imageFile}`}
-            alt={roleDef.nameVi}
-            className="h-44 w-32 rounded-xl object-cover border-2 border-amber-400/50 shadow-xl"
+        <div className="mx-auto mt-3 flex flex-col items-center gap-4 sm:flex-row sm:text-left max-w-lg">
+          <FlipRoleCard
+            imageFile={roleDef.imageFile}
+            nameVi={roleDef.nameVi}
+            isFlipped={revealCardOpen}
+            onToggle={() => setRevealCardOpen((v) => !v)}
           />
-          <div className="space-y-2">
+          <div className="space-y-2 flex-1">
             <h3 className="font-display text-2xl font-bold text-white">
               {roleDef.nameVi}
             </h3>
             <span
               className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold ${
                 priv.currentTeam === 'WEREWOLF'
-                  ? 'bg-rose-500/25 text-rose-200'
-                  : 'bg-sky-500/25 text-sky-200'
+                  ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                  : 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
               }`}
             >
               {priv.currentTeam === 'WEREWOLF' ? 'Phe Ma Sói' : 'Phe Dân Làng'}
             </span>
             <p className="text-xs leading-relaxed text-slate-200">
               {roleDef.descriptionVi}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              Mẹo: Chạm vào lá bài để úp lại nếu có người ngồi cạnh!
             </p>
           </div>
         </div>
@@ -556,7 +563,12 @@ export function ActionPanel({
         </p>
 
         {revealedRole ? (
-          <div className="mx-auto max-w-xs rounded-xl border border-amber-400 bg-slate-950/90 p-4 space-y-2">
+          <motion.div
+            initial={{ rotateY: 90, scale: 0.9, opacity: 0 }}
+            animate={{ rotateY: 0, scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 200 }}
+            className="mx-auto max-w-xs rounded-xl border border-amber-400 bg-slate-950/90 p-4 space-y-2 shadow-2xl"
+          >
             <img
               src={`/cards/${revealedRole.imageFile}`}
               alt={revealedRole.nameVi}
@@ -566,23 +578,27 @@ export function ActionPanel({
               Bạn đã bốc trúng: {revealedRole.nameVi}!
             </p>
             <p className="text-xs text-slate-300">{revealedRole.descriptionVi}</p>
-          </div>
+          </motion.div>
         ) : (
           <div className="grid grid-cols-3 gap-3 max-w-md mx-auto pt-2">
             {[0, 1, 2].map((idx) => (
-              <button
+              <motion.button
                 key={idx}
                 type="button"
+                whileHover={{ y: -6, scale: 1.04 }}
+                whileTap={{ scale: 0.96 }}
                 disabled={drunkJustPicked !== null}
                 onClick={() => {
                   setDrunkJustPicked(idx);
                   void onSubmitDrunkPick(idx);
                 }}
-                className="flex h-32 flex-col items-center justify-center rounded-xl border-2 border-amber-500/50 bg-gradient-to-b from-slate-800 to-slate-950 text-amber-200 hover:border-amber-300 hover:scale-105 transition-all"
+                className="flex h-36 flex-col items-center justify-center rounded-xl border-2 border-amber-500/50 bg-[radial-gradient(circle_at_center,_#3b0764_0%,_#0f172a_80%)] text-amber-200 shadow-xl hover:border-amber-300 transition-colors"
               >
-                <span className="font-display text-2xl font-bold">?</span>
-                <span className="mt-1 text-[11px]">Lá #{idx + 1}</span>
-              </button>
+                <span className="font-display text-3xl font-bold text-rose-400">?</span>
+                <span className="mt-1.5 font-display text-[11px] tracking-widest">
+                  LÁ #{idx + 1}
+                </span>
+              </motion.button>
             ))}
           </div>
         )}
