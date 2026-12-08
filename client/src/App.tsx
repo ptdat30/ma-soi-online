@@ -1,0 +1,99 @@
+import { useState } from 'react';
+import { useSocket } from './hooks/useSocket';
+import { HomeView } from './components/HomeView';
+import { LobbyView } from './components/LobbyView';
+import { GameView } from './components/GameView';
+import { RoleGuideModal } from './components/RoleGuideModal';
+
+export function App() {
+  const {
+    connected,
+    gameState,
+    playerId,
+    lastError,
+    createRoom,
+    joinRoom,
+    leaveRoom,
+    updateSettings,
+    applyPreset,
+    setPlayMode,
+    reorderSeats,
+    shuffleSeats,
+    kickPlayer,
+    startGame,
+    confirmRoleViewed,
+    hostAdvancePhase,
+    returnToLobby,
+    submitCupid,
+    submitBodyguard,
+    submitWolf,
+    submitWitch,
+    submitSeer,
+    finishSeerEarly,
+    submitSpellcaster,
+    submitDrunkPick,
+    submitHunterShot,
+    voteSkipDiscussion,
+    submitDayVote,
+    submitTrialVote,
+    sendChat,
+  } = useSocket();
+
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  return (
+    <>
+      {!gameState || !playerId ? (
+        <HomeView
+          connected={connected}
+          lastError={lastError}
+          onCreateRoom={createRoom}
+          onJoinRoom={joinRoom}
+          onOpenGuide={() => setGuideOpen(true)}
+        />
+      ) : gameState.phase === 'LOBBY' ? (
+        <LobbyView
+          gameState={gameState}
+          playerId={playerId}
+          lastError={lastError}
+          onUpdateSettings={updateSettings}
+          onApplyPreset={applyPreset}
+          onSetPlayMode={setPlayMode}
+          onReorderSeats={reorderSeats}
+          onShuffleSeats={shuffleSeats}
+          onKickPlayer={kickPlayer}
+          onStartGame={startGame}
+          onLeaveRoom={leaveRoom}
+          onOpenGuide={() => setGuideOpen(true)}
+        />
+      ) : (
+        <GameView
+          gameState={gameState}
+          playerId={playerId}
+          lastError={lastError}
+          onConfirmRoleViewed={confirmRoleViewed}
+          onHostAdvancePhase={hostAdvancePhase}
+          onReturnToLobby={returnToLobby}
+          onSubmitCupid={submitCupid}
+          onSubmitBodyguard={submitBodyguard}
+          onSubmitWolf={submitWolf}
+          onSubmitWitch={submitWitch}
+          onSubmitSeer={submitSeer}
+          onFinishSeerEarly={finishSeerEarly}
+          onSubmitSpellcaster={submitSpellcaster}
+          onSubmitDrunkPick={submitDrunkPick}
+          onSubmitHunterShot={submitHunterShot}
+          onVoteSkipDiscussion={voteSkipDiscussion}
+          onSubmitDayVote={submitDayVote}
+          onSubmitTrialVote={submitTrialVote}
+          onSendChat={sendChat}
+          onOpenGuide={() => setGuideOpen(true)}
+        />
+      )}
+
+      <RoleGuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
+    </>
+  );
+}
+
+export default App;
