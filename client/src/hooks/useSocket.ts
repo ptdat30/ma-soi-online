@@ -52,6 +52,11 @@ export function useSocket() {
             } else {
               sessionStorage.removeItem('masoi_active_room');
               sessionStorage.removeItem('masoi_active_name');
+              setGameState(null);
+              setPlayerId(null);
+              setLastError(
+                'Phòng trước đó không còn tồn tại (máy chủ vừa cập nhật). Hãy tạo phòng mới!',
+              );
             }
           },
         );
@@ -168,19 +173,39 @@ export function useSocket() {
     <T,>(event: string, payload?: T): Promise<AckResponse> =>
       new Promise((resolve) => {
         const socket = socketRef.current;
-        if (!socket) {
-          resolve({ ok: false, error: 'Mất kết nối máy chủ.' });
+        if (!socket || !socket.connected) {
+          const msg = 'Đang mất kết nối tới máy chủ. Vui lòng thử lại sau giây lát.';
+          setLastError(msg);
+          resolve({ ok: false, error: msg });
           return;
         }
-        const handleAck = (res: AckResponse) => {
-          if (!res.ok && res.error) setLastError(res.error);
-          else setLastError(null);
-          resolve(res);
+        const handleAck = (err: Error | null, res?: AckResponse) => {
+          if (err) {
+            const msg = 'Máy chủ không phản hồi kịp thời. Vui lòng thử lại.';
+            setLastError(msg);
+            resolve({ ok: false, error: msg });
+            return;
+          }
+          const safeRes = res ?? { ok: false, error: 'Phản hồi không hợp lệ.' };
+          if (!safeRes.ok && safeRes.error) {
+            if (safeRes.error === 'Chưa vào phòng.') {
+              sessionStorage.removeItem('masoi_active_room');
+              sessionStorage.removeItem('masoi_active_name');
+              setGameState(null);
+              setPlayerId(null);
+              setLastError('Phiên phòng cũ đã hết hạn do máy chủ khởi động lại. Hãy tạo phòng mới!');
+            } else {
+              setLastError(safeRes.error);
+            }
+          } else {
+            setLastError(null);
+          }
+          resolve(safeRes);
         };
         if (payload === undefined) {
-          socket.emit(event, handleAck);
+          socket.timeout(6000).emit(event, handleAck);
         } else {
-          socket.emit(event, payload, handleAck);
+          socket.timeout(6000).emit(event, payload, handleAck);
         }
       }),
     [],

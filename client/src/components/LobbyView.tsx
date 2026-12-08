@@ -85,6 +85,17 @@ export function LobbyView({
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [previewCount, setPreviewCount] = useState<number>(Math.max(5, gameState.players.length));
   const [selectedStyle, setSelectedStyle] = useState<PresetStyle>('BALANCED');
+  const [botBusy, setBotBusy] = useState(false);
+
+  const handleBotAction = async (fn: () => Promise<{ ok: boolean }>) => {
+    if (botBusy) return;
+    setBotBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBotBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (gameState.players.length >= 4) {
@@ -356,20 +367,20 @@ export function LobbyView({
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-indigo-500/25 bg-indigo-950/30 p-2 text-xs">
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-200 mr-1">
                     <Bot className="h-3.5 w-3.5 text-indigo-400" strokeWidth={1.5} />
-                    Bot Test:
+                    {botBusy ? 'Đang thêm Bot...' : 'Bot Test:'}
                   </span>
                   <button
                     type="button"
-                    disabled={gameState.players.length >= 24}
-                    onClick={() => void onAddBots(1)}
+                    disabled={botBusy || gameState.players.length >= 24}
+                    onClick={() => void handleBotAction(() => onAddBots(1))}
                     className="rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/35 disabled:opacity-40"
                   >
                     +1 Bot
                   </button>
                   <button
                     type="button"
-                    disabled={gameState.players.length >= 24}
-                    onClick={() => void onAddBots(3)}
+                    disabled={botBusy || gameState.players.length >= 24}
+                    onClick={() => void handleBotAction(() => onAddBots(3))}
                     className="rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/35 disabled:opacity-40"
                   >
                     +3 Bot
@@ -377,18 +388,24 @@ export function LobbyView({
                   {configuredCount > gameState.players.length ? (
                     <button
                       type="button"
+                      disabled={botBusy}
                       onClick={() =>
-                        void onAddBots(configuredCount - gameState.players.length)
+                        void handleBotAction(() =>
+                          onAddBots(configuredCount - gameState.players.length),
+                        )
                       }
-                      className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35"
+                      className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35 disabled:opacity-40"
                     >
                       +Bot cho đủ {configuredCount} lá
                     </button>
                   ) : gameState.players.length < 7 ? (
                     <button
                       type="button"
-                      onClick={() => void onAddBots(7 - gameState.players.length)}
-                      className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35"
+                      disabled={botBusy}
+                      onClick={() =>
+                        void handleBotAction(() => onAddBots(7 - gameState.players.length))
+                      }
+                      className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35 disabled:opacity-40"
                     >
                       Lấp đủ 7 người
                     </button>
@@ -396,8 +413,9 @@ export function LobbyView({
                   {gameState.players.some((p) => p.isBot) && (
                     <button
                       type="button"
-                      onClick={() => void onRemoveAllBots()}
-                      className="ml-auto inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/50 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-900/60"
+                      disabled={botBusy}
+                      onClick={() => void handleBotAction(() => onRemoveAllBots())}
+                      className="ml-auto inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/50 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-900/60 disabled:opacity-40"
                       title="Xóa toàn bộ Bot"
                     >
                       <Trash2 className="h-3 w-3" strokeWidth={1.5} />
